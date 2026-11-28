@@ -1246,11 +1246,39 @@ impl SemanticAnalyzer {
                 // closure gets a type, so a call through it can be checked, and an unannotated one
                 // is left alone exactly as it was before.
                 let mut parameters = Vec::with_capacity(params.len());
-                for (_, annotation) in params {
+                let mut unannotated: Vec<&str> = Vec::new();
+                for (name, annotation) in params {
                     let Some(annotation) = annotation else {
-                        return None;
+                        unannotated.push(name);
+                        continue;
                     };
                     parameters.push(type_from_name(&crate::lowerer::type_display(annotation)));
+                }
+                if !unannotated.is_empty() {
+                    // The closure has no type, so a call through it is unchecked — and the lowerer
+                    // types the parameter `int`, so a float argument is truncated in silence.
+                    //
+                    // A body that is float is the one case where that silence is certainly wrong:
+                    // `|x| x * 2.5` cannot mean an `int` parameter. It is refused rather than
+                    // inferred, because inferring here would have to reach the lowerer too, and a
+                    // rule in one place and not the other is how the four-answers table happened.
+                    let body_is_float = matches!(self.infer_expr_type(body), Some(Type::Float));
+                    if body_is_float {
+                        let names = unannotated.join("`, `");
+                        let mut diagnostic = Diagnostic::error(format!(
+                            "closure parameter `{names}` has no type, and the body is a `float`"
+                        ))
+                        .with_code("E0308")
+                        .with_help(
+                            "write `|x: float| ...`: an unannotated parameter is typed `int`, and \
+                             a float argument to it truncates",
+                        );
+                        if let Some(span) = self.current_span {
+                            diagnostic = diagnostic.with_span(span);
+                        }
+                        self.diagnostics.push(diagnostic);
+                    }
+                    return None;
                 }
                 // The parameters have to be in scope for the body's type to be knowable: `|x: int|
                 // x * 2` is `int` only if `x` is an `int` *here*. Without this the body was
@@ -1592,6 +1620,33 @@ fn span_of(expr: &nova_common::Expr) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unannotated_parameter_with_a_float_body_is_refused() {
+        // `|x| x * 2.5` types `x` as `int` in the lowerer, so a float argument is truncated and C
+        // prints a wrong number. It cannot mean an `int`, so it is refused rather than guessed at.
+        let analyzer = analyze(
+            "fn main() -> int {\n    let twice = |x| x * 2.5;\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            messages.iter().any(|message| message.contains("has no type, and the body is a `float`")),
+            "expected the unannotated float closure to be refused, got {messages:?}"
+        );
+    }
+
+    #[test]
+    fn an_unannotated_parameter_with_an_int_body_is_not_refused() {
+        // The guard has to be narrow: `|x| x + 1` is the common closure and means what it says.
+        let analyzer = analyze(
+            "fn main() -> int {\n    let inc = |x| x + 1;\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            !messages.iter().any(|message| message.contains("has no type")),
+            "an int closure should not be refused: {messages:?}"
+        );
+    }
 
     #[test]
     fn a_float_argument_to_an_int_closure_parameter_is_refused() {
