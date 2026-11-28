@@ -1,11 +1,11 @@
 {
   "version": "0.8.3",
   "tests": {
-    "functions": 344
+    "functions": 345
   },
   "loc": {
-    "compiler_src": 15307,
-    "workspace": 34809
+    "compiler_src": 15322,
+    "workspace": 34824
   },
   "adrs": 24,
   "gates": [
