@@ -1587,7 +1587,7 @@ mod tests {
         // Before a closure had a type, nothing could compare the argument with the parameter, and
         // the C backend truncated the double to reach an `int`.
         let analyzer = analyze(
-            "fn main() -> int {\n    let twice = |x: int| x * 2;\n    print(twice(1.5));\n    return 0;\n}\n",
+            "fn main() -> int {\n    let twice = |x: int| x * 2;\n    let y = twice(1.5);\n    return 0;\n}\n",
         );
         let messages = messages(&analyzer);
         assert!(
@@ -1599,7 +1599,7 @@ mod tests {
     #[test]
     fn a_matching_closure_argument_is_not_refused() {
         let analyzer = analyze(
-            "fn main() -> int {\n    let twice = |x: float| x * 2.5;\n    print(twice(1.5));\n    return 0;\n}\n",
+            "fn main() -> int {\n    let twice = |x: float| x * 2.5;\n    let y = twice(1.5);\n    return 0;\n}\n",
         );
         let messages = messages(&analyzer);
         assert!(
