@@ -1629,15 +1629,30 @@ mod tests {
 
     #[test]
     fn an_unannotated_parameter_with_a_float_body_is_refused() {
-        // `|x| x * 2.5` types `x` as `int` in the lowerer, so a float argument is truncated and C
-        // prints a wrong number. It cannot mean an `int`, so it is refused rather than guessed at.
+        // `|x| x * 2.5` is *inferred* now — the rule reads the float literal on the other side of
+        // the multiplication. This test is the case the rule cannot decide: a float body that says
+        // nothing about the parameter, which would otherwise be typed `int` and truncate silently.
         let analyzer = analyze(
-            "fn main() -> int {\n    let twice = |x| x * 2.5;\n    return 0;\n}\n",
+            "fn main() -> int {\n    let ratio = 2.5;\n    let f = |x| ratio;\n    return 0;\n}\n",
         );
         let messages = messages(&analyzer);
         assert!(
             messages.iter().any(|message| message.contains("has no type, and the body is a `float`")),
             "expected the unannotated float closure to be refused, got {messages:?}"
+        );
+    }
+
+    #[test]
+    fn a_parameter_used_against_a_float_literal_is_inferred_not_refused() {
+        // The rule ADR 0024 option A adds: `|x| x * 2.5` says what `x` must be, so it is typed
+        // rather than refused — and the lowerer applies the same rule, so codegen agrees.
+        let analyzer = analyze(
+            "fn main() -> int {\n    let twice = |x| x * 2.5;\n    let y = twice(2.0);\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            !messages.iter().any(|message| message.contains("has no type")),
+            "an inferred float parameter should not be refused: {messages:?}"
         );
     }
 
