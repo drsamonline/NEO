@@ -14,9 +14,15 @@
 //! lifted functions invoked through a `funcref` table with an environment
 //! pointer as their first argument.
 //!
-//! Constructs without a representation yet (floats in struct fields, non-int
-//! closure parameters, etc.) are rejected by `validate` rather than silently
-//! lowered to placeholders.
+//! Constructs without a representation are rejected by `validate` rather than silently lowered to
+//! placeholders, and the list of them lives in `COMPATIBILITY.md` — where a user can look it up
+//! before hitting it — not here.
+//!
+//! This comment used to name "floats in struct fields" and "non-int closure parameters" as
+//! refused. Both are supported now: a struct slot carries its width, and the table's function
+//! types are keyed by signature shape. **A comment listing what a backend cannot do goes stale the
+//! moment it can**, which is why the list is in one place and checked by
+//! `tools/backend-limits-check.py`.
 
 #![forbid(unsafe_code)]
 // This crate has no `unsafe` in it, and this line keeps it that way: a
@@ -1453,9 +1459,9 @@ impl WasmBackend {
                     .structs
                     .get(env_type)
                     .and_then(|layout| layout.iter().find(|slot| &slot.name == field));
-                // A closure environment can hold a float — a captured `float` is the reason
-                // `non-int closures` is on the refusal list, but the *field* is laid out here, so
-                // the load matches its width like any other.
+                // A closure environment can hold a float — a captured `float` in a `float`-taking
+                // closure used to be refused, and is supported now. The field is laid out here like
+                // any other, so the load matches its width.
                 match slot {
                     Some(slot) if slot.is_float => {
                         self.writeln(&format!("(f64.load offset={})", slot.offset))
