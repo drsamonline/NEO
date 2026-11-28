@@ -1180,7 +1180,7 @@ impl SemanticAnalyzer {
 
     /// The type of an expression, where it is cheap to know. `None` means
     /// "not known", never "no type".
-    fn infer_expr_type(&self, expr: &nova_common::Expr) -> Option<Type> {
+    fn infer_expr_type(&mut self, expr: &nova_common::Expr) -> Option<Type> {
         use nova_common::{BinOp, Expr, Literal, UnOp};
 
         match expr {
@@ -1252,7 +1252,18 @@ impl SemanticAnalyzer {
                     };
                     parameters.push(type_from_name(&crate::lowerer::type_display(annotation)));
                 }
-                let return_type = self.infer_expr_type(body)?;
+                // The parameters have to be in scope for the body's type to be knowable: `|x: int|
+                // x * 2` is `int` only if `x` is an `int` *here*. Without this the body was
+                // untyped, the closure came back as `None`, and the call-site check had nothing to
+                // compare against — which is why the check appeared not to fire.
+                let mut scope: HashMap<String, Type> = HashMap::new();
+                for ((name, _), typ) in params.iter().zip(parameters.iter()) {
+                    scope.insert(name.clone(), typ.clone());
+                }
+                self.type_scopes.push(scope);
+                let return_type = self.infer_expr_type(body);
+                self.type_scopes.pop();
+                let return_type = return_type?;
                 Some(Type::Function {
                     params: parameters,
                     return_type: Box::new(return_type),
