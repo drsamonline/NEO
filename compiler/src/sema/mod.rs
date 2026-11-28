@@ -1202,16 +1202,25 @@ impl SemanticAnalyzer {
             // Without this arm a closure expression had no type, so `let f = |x| ...` left `f`
             // untyped and a call through it could not be checked at all.
             Expr::Closure(params, body) => {
-                let parameters: Vec<Type> = params
-                    .iter()
-                    .map(|(_, annotation)| {
-                        annotation
-                            .as_ref()
-                            .map(|typ| type_from_name(&crate::lowerer::type_display(typ)))
-                            .unwrap_or(Type::Int)
-                    })
-                    .collect();
-                let return_type = self.infer_expr_type(body).unwrap_or(Type::Int);
+                // A parameter with no annotation makes the closure's type **unknown**, not `int`.
+                //
+                // The lowerer defaults such a parameter to `int` so codegen has something to emit;
+                // here that default is wrong, and saying so was the whole of the first attempt's
+                // failure: `stdlib`'s `compose<A, B, C>` returns `fn(A) -> C` and its body is
+                // `|x| f(g(x))`, so a closure typed `fn(int) -> int` was reported as not matching
+                // its own declared return type — in all four modules at once.
+                //
+                // Unknown is the honest answer, and it is also the useful one: a fully annotated
+                // closure gets a type, so a call through it can be checked, and an unannotated one
+                // is left alone exactly as it was before.
+                let mut parameters = Vec::with_capacity(params.len());
+                for (_, annotation) in params {
+                    let Some(annotation) = annotation else {
+                        return None;
+                    };
+                    parameters.push(type_from_name(&crate::lowerer::type_display(annotation)));
+                }
+                let return_type = self.infer_expr_type(body)?;
                 Some(Type::Function {
                     params: parameters,
                     return_type: Box::new(return_type),
