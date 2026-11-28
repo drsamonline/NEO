@@ -1,6 +1,6 @@
 # ADR 0024 — closure parameter types are not inferred, and the default is `int`
 
-- **Status:** **accepted** (2026-11-28) — option **C** is done; **A** is not
+- **Status:** **accepted** (2026-11-29) — options **C** and **A** are done
 - **Date:** 2026-11-28
 - **Related:** [0023](0023-print-variable.md), `tests/parity/float_closure.nova`, `compiler/src/lowerer/mod.rs`
 
@@ -99,6 +99,29 @@ is the false-success shape this project keeps removing, so the PR was closed rat
 
 The single piece of work is: sema learns `Type::Function` for a closure — parameter types from the
 annotations, return type from the body. Then C is a dozen lines and A falls out of the same pass.
+
+## A, done — 2026-11-29
+
+A closure parameter used against a float literal **is a float**, and the rule has two callers:
+
+```rust
+nova_common::ast::parameter_is_used_as_float(param, body)
+```
+
+sema uses it to type the closure; the lowerer uses it to decide what C type the parameter gets. One
+function, two callers — because **a rule in one place but not the other is exactly how this construct
+came to mean four different things** across the four backends.
+
+Deliberately narrow: a binary expression where the parameter is one side and a **float literal** is the
+other, arithmetic only — a comparison yields a `bool` and says nothing about its operands. A wider rule
+would be an inference pass, and a wrong one produces a plausible number from the wrong type.
+
+`tests/parity/float_closure_inferred.nova` proves it, with an unannotated float closure and an
+unannotated integer closure in one program, so the rule has to be narrow as well as present.
+
+The guard added the day before keeps the case the rule cannot reach: a float body that says nothing
+about the parameter (`|x| ratio`) is still refused, because the parameter would otherwise be typed
+`int` and truncate in silence.
 
 ## Third attempt — 2026-11-28, accepted
 

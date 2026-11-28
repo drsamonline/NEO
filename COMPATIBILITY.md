@@ -72,24 +72,24 @@ compiles and misbehaves. This table is the list of those refusals, and
 | field access on an unknown struct type | *a field access with no known struct type* |
 | field assignment on an unknown struct type | *a field assignment with no known struct type* |
 
-**A closure's parameters must be annotated when they are floats, and an unannotated one is now a
-refusal rather than a wrong answer.** `|x: float| x * scale` is `fn(float) -> float` in every backend
-and all four agree; `|x| x * scale` gives the closure **no type**, because an unannotated parameter
-tells the compiler nothing.
+**A closure parameter's type comes from its annotation, or from its body when the body says so.**
+`|x: float| x * scale` and `|x| x * scale` are the same closure: a parameter used against a float
+literal is a float, and one rule decides that for both passes — `nova_common::ast` — so the type sema
+checks is the type C emits.
 
 Calling a closure with an argument its parameter cannot accept is `E0308`, the same code a named
 function gets:
 
     argument 1 of `twice` is `float`, but the closure's parameter is `int`
 
-That closes the hole this table used to document — a float argument reaching an `int` parameter and
-the C backend truncating it to reach an `int` return, while JavaScript was right by accident and Rust
-did not compile. The four answers are gone: there is one, or there is a diagnostic.
+**When the body does not say, the parameter is `int` and a float body is refused:**
 
-**Not inferred yet:** a parameter type is not derived from the body, so `|x| x * 2.5` is untyped rather
-than `fn(float) -> float`, and a call through it is unchecked. That is ADR 0024's option A, still open.
+    closure parameter `x` has no type, and the body is a `float`
 
-**Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:** struct fields are four-byte `i32` slots
+That is the case `|x| ratio` falls into — a float body that says nothing about `x`. It is a refusal
+rather than a guess, because the alternative was four different answers from four backends.
+
+**Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:** struct fields are four-byte `i32` slots
 in this backend's linear memory, so an `f64` field would need a different layout — alignment,
 offsets, and the host bridge all change. Nothing in `examples/`, `tests/parity/` or the standard
 library uses one, so it is refused rather than built for a construct nothing asks for. The closures
