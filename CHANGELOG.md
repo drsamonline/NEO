@@ -8,6 +8,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 Nothing yet.
 
+## [0.8.4] - 2026-11-29
+
+Floats, all the way down. A float could not be printed on WebAssembly, could not live in a struct
+field anywhere, and a closure holding one meant four different things in four backends. All three are
+gone, and the parity harness proves each of them on every push.
+
+### Added
+- **`print` of a `float` on WebAssembly.** A `print_f64` host import formats with `printf("%g")` — six
+  significant digits, scientific notation below 1e-4 and at 1e6 and above, trailing zeros stripped.
+  `String(value)` is not that function, and a backend whose output differs from C's is not one that
+  agrees with it.
+- **A struct with a `float` field.** Struct slots carry their width now: an `f64` is eight bytes on an
+  eight-byte boundary, everything else keeps four, and the block is rounded up so a struct ending in a
+  float is not cut short.
+- **A closure taking or returning a `float`.** The table's function types are keyed by signature shape
+  rather than by arity, so `(i32 env, f64) -> f64` has a type for `call_indirect` to name.
+- **A closure has a type.** `Type::Function` from its annotations, or inferred when a parameter is used
+  against a float literal — **one rule in `nova_common::ast`, two callers** (sema types the closure,
+  the lowerer picks the C type).
+
+### Fixed
+- **A call through a closure value is type-checked.** `check_call_arguments` returned early for
+  anything without an entry in `signatures`, so a `float` argument reached an `int` closure parameter
+  and the C backend truncated it in silence.
+- **An unannotated parameter whose body is a `float` is refused**, because the alternative was four
+  different answers: C truncating, JavaScript right by accident, Rust not compiling, WebAssembly
+  refusing.
+- **JavaScript and Rust printed floats differently from C** — `1000000` where the reference writes
+  `1e+06`. Found by the first parity program that printed a float, which is the point of the harness.
+- **`semantic analysis failed inside an imported module`** printed nothing else. It now emits the
+  diagnostics it was holding: that message cost two closed pull requests before it named the construct.
+- **`i32.mul` was emitted for float operands**, and a closure's `call_indirect` fell back to the arity
+  type when the callee was a value. Both are invalid WebAssembly rather than wrong numbers, and both
+  were caught by the assembler instead of by the compiler.
+
+### Changed
+- **The WebAssembly refusal list is down to six**, from nine. Three constructs left it, each the same
+  way: the refusal was real, and it stayed until the thing that made the construct *untestable* was
+  fixed first.
+
 ## [0.8.3] - 2026-11-28
 
 The debugger can read a variable. `print x` was the last item this repository listed about itself as

@@ -7,7 +7,7 @@ is unverified it says so.
 
 | | |
 |---|---|
-| Release | **v0.8.3** — three platform archives with SHA-256, each carrying all four binaries |
+| Release | **v0.8.4** — three platform archives with SHA-256, each carrying all four binaries |
 
 **Numbers are not kept here.** This table used to carry the commit, the test count, the coverage
 figure and the ADR count; all four were stale within a day, because they change on every merge
