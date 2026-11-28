@@ -61,7 +61,7 @@ compiles and misbehaves. This table is the list of those refusals, and
 | **Rust** | nothing at `validate` time; the same `sizeof` arm exists and is unreachable, since this backend has no `nova_env_new` |
 | **WebAssembly** | the six constructs below |
 
-**WebAssembly refuses.** Two constructs have left this list: `print` of a `float`, through a `print_f64` host import that formats with `printf("%g")` to match the C runtime, and a struct with a `float` field, now that a slot carries its width and an `f64` takes eight bytes on an eight-byte boundary.
+**WebAssembly refuses.** Three constructs have left this list, each when the thing that made it untestable was fixed first: `print` of a `float` (a `print_f64` host import that formats with `printf("%g")`), a struct with a `float` field (a slot carries its width, and an `f64` takes eight bytes on an eight-byte boundary), and a closure taking or returning a `float` (the table's types are keyed by signature shape).
 
 | Construct | Message |
 |---|---|
