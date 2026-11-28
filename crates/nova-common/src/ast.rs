@@ -357,3 +357,88 @@ pub struct ImplBlock {
     pub span: Span,
 }
 
+
+/// Whether a closure parameter is used in a floating-point context in its own body.
+///
+/// `|x| x * 2.5` says something about `x`: the other operand is a `float`, and the language's rule
+/// is that either operand being a float makes the expression one. So `x` is a `float`.
+///
+/// This exists in `nova-common` because **two passes need the same answer and a rule in one place
+/// but not the other is how this construct came to have four different meanings** across the four
+/// backends: sema types the closure, and the lowerer decides what C type to emit for the parameter.
+/// One function, two callers.
+///
+/// The rule is deliberately narrow — a binary expression where this parameter is one side and a
+/// float literal is the other — because a wider guess would be an inference pass, and a wrong one
+/// produces a plausible number from the wrong type.
+pub fn parameter_is_used_as_float(param: &str, body: &Expr) -> bool {
+    fn is_float_literal(expr: &Expr) -> bool {
+        match expr.unspanned() {
+            Expr::Literal(Literal::Float(_)) => true,
+            _ => false,
+        }
+    }
+
+    fn is_param(expr: &Expr, param: &str) -> bool {
+        matches!(expr.unspanned(), Expr::Identifier(name) if name == param)
+    }
+
+    fn walk(expr: &Expr, param: &str) -> bool {
+        match expr.unspanned() {
+            Expr::Binary(left, op, right) => {
+                // A comparison yields a `bool`, so it says nothing about the operands' type.
+                let arithmetic = matches!(
+                    op,
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                );
+                if arithmetic {
+                    if (is_param(left, param) && is_float_literal(right))
+                        || (is_param(right, param) && is_float_literal(left))
+                    {
+                        return true;
+                    }
+                }
+                walk(left, param) || walk(right, param)
+            }
+            Expr::Unary(_, inner) => walk(inner, param),
+            Expr::Call(callee, args) => {
+                walk(callee, param) || args.iter().any(|arg| walk(arg, param))
+            }
+            Expr::Block(block) => block
+                .statements
+                .iter()
+                .any(|statement| statement_mentions_float(statement, param))
+                || block
+                    .final_expr
+                    .as_ref()
+                    .is_some_and(|expr| walk(expr, param)),
+            Expr::If(condition, then_block, else_block) => {
+                walk(condition, param)
+                    || then_block
+                        .final_expr
+                        .as_ref()
+                        .is_some_and(|expr| walk(expr, param))
+                    || else_block
+                        .as_ref()
+                        .and_then(|block| block.final_expr.as_ref())
+                        .is_some_and(|expr| walk(expr, param))
+            }
+            _ => false,
+        }
+    }
+
+    // `Statement` has three shapes: a `let`, an expression, and a nested item. A `return` is an
+    // expression statement in this AST, so it is covered by the second.
+    fn statement_mentions_float(statement: &Statement, param: &str) -> bool {
+        match statement {
+            Statement::Let(let_stmt) => let_stmt
+                .init
+                .as_ref()
+                .is_some_and(|expr| walk(expr, param)),
+            Statement::Expr(expr) => walk(expr, param),
+            Statement::Item(_) => false,
+        }
+    }
+
+    walk(body, param)
+}

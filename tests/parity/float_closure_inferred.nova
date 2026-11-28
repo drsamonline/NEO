@@ -1,0 +1,18 @@
+// A closure whose float parameter is **not** annotated.
+//
+// `|x| x * 2.5` says what `x` must be: the other operand is a float, and either operand being a
+// float makes the expression one. Both passes apply that rule from one place — `nova_common::ast`
+// — so the type sema checks is the type C emits.
+//
+// Before it existed this program meant four different things: C truncated the double to reach an
+// `int` return, JavaScript was right by accident, Rust did not compile, and WebAssembly refused.
+fn main() -> int {
+    let twice = |x| x * 2.5;
+    print(twice(2.0));
+    print(twice(0.5));
+
+    // An integer closure in the same program, so the rule has to be narrow as well as present.
+    let bump = |n| n + 1;
+    print(bump(41));
+    return 0;
+}
