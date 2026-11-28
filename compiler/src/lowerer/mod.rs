@@ -1898,8 +1898,15 @@ impl Lowerer {
         let param_types: Vec<String> = params
             .iter()
             .enumerate()
-            .map(|(index, (_, typ))| match typ {
+            .map(|(index, (name, typ))| match typ {
                 Some(typ) => self.substitute(&type_display(typ)),
+                // A parameter used against a float literal is a `float`. **The same rule sema
+                // applies**, from `nova_common::ast`, because sema types the closure and this
+                // decides what C type the parameter gets — and a rule in one place but not the
+                // other is how this construct came to mean four different things.
+                None if nova_common::ast::parameter_is_used_as_float(name, body) => {
+                    "float".to_string()
+                }
                 None => contextual
                     .get(index)
                     .cloned()

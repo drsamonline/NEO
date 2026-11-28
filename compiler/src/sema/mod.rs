@@ -1249,6 +1249,12 @@ impl SemanticAnalyzer {
                 let mut unannotated: Vec<&str> = Vec::new();
                 for (name, annotation) in params {
                     let Some(annotation) = annotation else {
+                        // A parameter used against a float literal is a float — the same rule the
+                        // lowerer applies, from `nova_common::ast`, so the two cannot disagree.
+                        if nova_common::ast::parameter_is_used_as_float(name, body) {
+                            parameters.push(Type::Float);
+                            continue;
+                        }
                         unannotated.push(name);
                         continue;
                     };
