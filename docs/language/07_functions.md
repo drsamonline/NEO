@@ -56,6 +56,50 @@ site falls back to `int`, which is a documented limitation rather than a design.
 `Option<T>` returned from a generic function is checked at the instantiation, not at
 the declaration — see [types](06_types.md).
 
+## Closures
+
+`|params| body` is a closure. Its parameters may be annotated, and the type of the closure is a
+`fn(...) -> ...` like any other function's.
+
+```
+fn main() -> int {
+    let scale = 2.5;
+    let twice = |x: float| x * scale;
+    print(twice(2.0));
+
+    // The annotation is optional when the body says what the parameter must be.
+    let half = |x| x * 0.5;
+    print(half(3.0));
+    return 0;
+}
+```
+
+**A parameter's type comes from its annotation, or from its body when the body says so.** A parameter
+used against a float literal is a `float`; one rule decides that, and both the analyser and the
+lowerer apply it, so the type that is checked is the type that is emitted.
+
+**An unannotated parameter is `int`, and a float body is refused:**
+
+```
+error[E0308]: closure parameter `x` has no type, and the body is a `float`
+help: write `|x: float| ...`: an unannotated parameter is typed `int`, and a float argument to it truncates
+```
+
+That is the case `|x| ratio` falls into — a float body that says nothing about `x`. It is a refusal
+rather than a guess, because the alternative was four different answers from four backends: C
+truncating, JavaScript right by accident, Rust not compiling, WebAssembly refusing the module.
+
+**Calling a closure with an argument its parameter cannot accept is `E0308`**, the same code a named
+function gets:
+
+```
+error[E0308]: argument 1 of `twice` is `float`, but the closure's parameter is `int`
+```
+
+A closure that captures nothing and a closure that captures a value are the same construct to a
+caller; the capture is an environment the compiler builds, described in
+[chapter 23](23_glossary.md) and [chapter 20](20_sir_intro.md).
+
 ## Recursion and the entry point
 
 `main` is the entry point and is emitted as C `main`. It may return `int` or `unit`.
@@ -81,7 +125,9 @@ and the runtime's call to `floor` recurses into it until the stack runs out.
 - **No `&&T`.** Borrowing a reference yields the same pointer rather than a pointer to a
   pointer, deliberately — every by-address parameter would otherwise need two spellings.
 - **No default arguments, no overloading, no named arguments.**
-- **No `async`, no `await`.** The runtime crate has futures; the language does not.
+- **No `async`, no `await`, and no concurrency.** The runtime crate that once held futures and
+  channels was deleted ([ADR 0021](../adr/0021-delete-runtime-crate.md)); [chapter 13](13_concurrency.md)
+  records why the absence is chosen rather than pending.
 - **No visibility enforcement.** `pub` is parsed and ignored.
 - **No `impl` for generic types beyond monomorphisation from concrete call sites.**
 
