@@ -940,6 +940,38 @@ impl SemanticAnalyzer {
         if name.starts_with("__builtin_") || name == "Some" {
             return;
         }
+        // A call through a *value* — a closure held in a local or a parameter — has no entry in
+        // `signatures`, so it used to fall out here with nothing checked. That is how a float
+        // argument reached an `int` closure parameter and the C backend truncated it silently.
+        if !self.signatures.contains_key(name) {
+            if let Some(Type::Function { params, .. }) = self.lookup_variable_type(name) {
+                for (index, (arg, expected)) in args.iter().zip(params.iter()).enumerate() {
+                    let Some(found) = self.infer_expr_type(arg) else {
+                        continue;
+                    };
+                    if !self.types_compatible(&found, expected) {
+                        let mut diagnostic = Diagnostic::error(format!(
+                            "argument {} of `{}` is `{}`, but the closure's parameter is `{}`",
+                            index + 1,
+                            name,
+                            found,
+                            expected
+                        ))
+                        .with_code("E0308")
+                        .with_help(
+                            "a closure's parameter type comes from its annotation — write \
+                             `|x: float| ...` — because an unannotated parameter is typed `int`, \
+                             and a float argument to it truncates",
+                        );
+                        if let Some(span) = span_of(arg).or(call_span) {
+                            diagnostic = diagnostic.with_span(span);
+                        }
+                        self.diagnostics.push(diagnostic);
+                    }
+                }
+            }
+            return;
+        }
         let Some(signature) = self.signatures.get(name).cloned() else {
             return;
         };
@@ -1549,6 +1581,46 @@ fn span_of(expr: &nova_common::Expr) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_float_argument_to_an_int_closure_parameter_is_refused() {
+        // Before a closure had a type, nothing could compare the argument with the parameter, and
+        // the C backend truncated the double to reach an `int`.
+        let analyzer = analyze(
+            "fn main() -> int {\n    let twice = |x: int| x * 2;\n    print(twice(1.5));\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            messages.iter().any(|message| message.contains("closure's parameter is")),
+            "expected a closure argument type error, got {messages:?}"
+        );
+    }
+
+    #[test]
+    fn a_matching_closure_argument_is_not_refused() {
+        let analyzer = analyze(
+            "fn main() -> int {\n    let twice = |x: float| x * 2.5;\n    print(twice(1.5));\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            !messages.iter().any(|message| message.contains("closure's parameter is")),
+            "a float closure called with a float should not be refused: {messages:?}"
+        );
+    }
+
+    #[test]
+    fn an_unannotated_closure_has_no_type_to_check_against() {
+        // `None`, not `fn(int) -> int`: an unannotated parameter tells this compiler nothing, and
+        // claiming otherwise made `stdlib`'s `compose` fail to match its own generic return type.
+        let analyzer = analyze(
+            "fn main() -> int {\n    let f = |x| x;\n    print(f(1));\n    return 0;\n}\n",
+        );
+        let messages = messages(&analyzer);
+        assert!(
+            !messages.iter().any(|message| message.contains("closure's parameter is")),
+            "an unannotated closure should not be checked: {messages:?}"
+        );
+    }
 
     #[test]
     fn a_scalar_is_copy_and_a_string_is_not() {
