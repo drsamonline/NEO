@@ -517,6 +517,22 @@ fn compile_to(input: &Path, target: Target) -> String {
     if analyzed.is_err() {
         // Every error came from an imported module. That is this repository's own code being
         // wrong, not the user's program, and failing their build for it would be indefensible.
+        //
+        // **The diagnostics are printed first.** This branch used to say only "failed inside an
+        // imported module", which hid the one thing worth knowing: which module, and which
+        // construct. A refusal that does not name its reason is the defect this file keeps
+        // finding elsewhere.
+        let imported_errors: Vec<&nova_common::Diagnostic> = analyzer
+            .diagnostics
+            .iter()
+            .filter(|diag| matches!(diag.level, nova_common::DiagnosticLevel::Error))
+            .collect();
+        if !json_diagnostics() {
+            eprintln!("{name}: semantic errors in imported modules:");
+        }
+        for diag in &imported_errors {
+            emit_diagnostic(&name, diag);
+        }
         die("semantic analysis failed inside an imported module — please report this");
     }
 
