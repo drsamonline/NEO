@@ -46,7 +46,7 @@ What is genuinely left:
 
 | Item | Blocked by |
 |---|---|
-| ~~closure types in sema~~ | **done** — a closure has `Type::Function` when every parameter is annotated, and a call through it is checked (`E0308`). An unannotated parameter leaves the closure untyped rather than claiming `int`, which is what broke the stdlib on the first two attempts. **Still open**: inferring a parameter's type from the body (ADR 0024 option A) |
+| ~~closure types in sema~~ | **done** — a closure has `Type::Function` from its annotations, or inferred from a float literal in the body (one rule, `nova_common::ast`, used by sema *and* the lowerer); a call through it is checked (`E0308`); and a float body that says nothing about the parameter is refused rather than typed `int`. ADR 0024, options C and A |
 |---|---|
 | ~~`nova-dbg` in the macOS and Windows archives~~ | **done** — PR #203 gated `attach` on `target_os = "linux"`; the v0.8.1 dry run on 2026-11-27 built all three platforms green; the `--exclude nova-dbg` branch is gone, so every archive from v0.8.1 on carries four binaries |
 | ~~`print <name>` in the debugger~~ | **done** — reads a local by name and type from a stopped process, with a live test that asserts the value; see ADR 0023 |
