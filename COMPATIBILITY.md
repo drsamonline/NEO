@@ -72,23 +72,24 @@ compiles and misbehaves. This table is the list of those refusals, and
 | field access on an unknown struct type | *a field access with no known struct type* |
 | field assignment on an unknown struct type | *a field assignment with no known struct type* |
 
-**A closure's parameters must be annotated when they are floats.** `|x: float| x * scale` is
-`fn(float) -> float` in every backend and all four agree. `|x| x * scale` defaults the parameter to
-`int`, and then:
+**A closure's parameters must be annotated when they are floats, and an unannotated one is now a
+refusal rather than a wrong answer.** `|x: float| x * scale` is `fn(float) -> float` in every backend
+and all four agree; `|x| x * scale` gives the closure **no type**, because an unannotated parameter
+tells the compiler nothing.
 
-| Backend | `|x| x * 2.5` called with `2.0`, `0.5`, `1.5` |
-|---|---|
-| **C** (the reference) | prints `5`, `0`, `25` — the `int` return truncates the `double` |
-| **JavaScript** | prints `5`, `1.25`, `3.75` |
-| **Rust** | does not compile |
-| **WebAssembly** | refuses the module: `i32.mul` on `f64` operands |
+Calling a closure with an argument its parameter cannot accept is `E0308`, the same code a named
+function gets:
 
-**The default is the problem, not the closure.** An unannotated parameter is typed `int` rather than
-inferred from the body, so a float closure written without annotations means four different things.
-Annotating it makes the four agree, which `tests/parity/float_closure.nova` checks on every push.
-Inferring the parameter type from the body is the real fix and is not done.
+    argument 1 of `twice` is `float`, but the closure's parameter is `int`
 
-**Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:** struct fields are four-byte `i32` slots
+That closes the hole this table used to document — a float argument reaching an `int` parameter and
+the C backend truncating it to reach an `int` return, while JavaScript was right by accident and Rust
+did not compile. The four answers are gone: there is one, or there is a diagnostic.
+
+**Not inferred yet:** a parameter type is not derived from the body, so `|x| x * 2.5` is untyped rather
+than `fn(float) -> float`, and a call through it is unchecked. That is ADR 0024's option A, still open.
+
+**Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:****Why the WebAssembly gaps exist rather than being fixed:** struct fields are four-byte `i32` slots
 in this backend's linear memory, so an `f64` field would need a different layout — alignment,
 offsets, and the host bridge all change. Nothing in `examples/`, `tests/parity/` or the standard
 library uses one, so it is refused rather than built for a construct nothing asks for. The closures

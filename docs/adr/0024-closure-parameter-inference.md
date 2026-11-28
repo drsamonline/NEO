@@ -1,6 +1,6 @@
 # ADR 0024 — closure parameter types are not inferred, and the default is `int`
 
-- **Status:** **proposed** (2026-11-28)
+- **Status:** **accepted** (2026-11-28) — option **C** is done; **A** is not
 - **Date:** 2026-11-28
 - **Related:** [0023](0023-print-variable.md), `tests/parity/float_closure.nova`, `compiler/src/lowerer/mod.rs`
 
@@ -99,6 +99,29 @@ is the false-success shape this project keeps removing, so the PR was closed rat
 
 The single piece of work is: sema learns `Type::Function` for a closure — parameter types from the
 annotations, return type from the body. Then C is a dozen lines and A falls out of the same pass.
+
+## Third attempt — 2026-11-28, accepted
+
+It works, and it took three things rather than the one the earlier attempts assumed:
+
+| | |
+|---|---|
+| a `Closure` arm in `infer_expr_type` | answering `Type::Function`, **only when every parameter is annotated** |
+| the closure's parameters in scope | while its body is inferred — `|x: int| x * 2` had no body type until `x` was known, so the closure came back untyped and the check never fired |
+| the call-site fallback | `check_call_arguments` compares an argument with the closure's parameter types |
+
+**An unannotated parameter makes the type unknown, not `int`.** That was the whole of the first two
+attempts' failure: `stdlib`'s `compose<A, B, C>` returns `fn(A) -> C` and its body is `|x| f(g(x))`, so
+a closure typed `fn(int) -> int` failed to match its own generic declaration in all four modules.
+
+What made it findable was the measurement, not a better guess: `every_stdlib_module_analyses` said
+which modules broke, and printing the diagnostics the compiler had been throwing away said why, in one
+line. That message — *"semantic analysis failed inside an imported module — please report this"* — cost
+two closed PRs.
+
+**A is still not done**: a parameter type is not inferred from the body, so `|x| x * 2.5` remains
+untyped rather than `fn(float) -> float`. With C in place, that is a refinement rather than a hole: an
+unannotated closure is not checked, and an annotated one is.
 
 ## Second attempt — 2026-11-28, closed for the same reason
 
