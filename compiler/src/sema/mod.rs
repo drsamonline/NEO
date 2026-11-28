@@ -1198,6 +1198,25 @@ impl SemanticAnalyzer {
             // An array literal's type is its first element's. `[]` has no element to ask, and
             // answers `None` — the lowerer takes the element type from the parameter, and this
             // is not a second implementation of that.
+            // A closure's type: the parameter types it declares, and the type its body produces.
+            // Without this arm a closure expression had no type, so `let f = |x| ...` left `f`
+            // untyped and a call through it could not be checked at all.
+            Expr::Closure(params, body) => {
+                let parameters: Vec<Type> = params
+                    .iter()
+                    .map(|(_, annotation)| {
+                        annotation
+                            .as_ref()
+                            .map(|typ| type_from_name(&crate::lowerer::type_display(typ)))
+                            .unwrap_or(Type::Int)
+                    })
+                    .collect();
+                let return_type = self.infer_expr_type(body).unwrap_or(Type::Int);
+                Some(Type::Function {
+                    params: parameters,
+                    return_type: Box::new(return_type),
+                })
+            }
             Expr::Array(items) => {
                 let first = items.first()?;
                 let element = self.infer_expr_type(first)?;
