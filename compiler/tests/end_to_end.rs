@@ -3031,3 +3031,55 @@ fn main() -> int {\n    \
         "expected the Err branch then the Ok branch"
     );
 }
+
+/// Every standard-library module still analyses once a closure has a type.
+///
+/// ADR 0024. Adding `Type::Function` for a closure expression made 25 end-to-end tests fail with
+/// "semantic analysis failed inside an imported module", and nothing said *which* construct. This
+/// test is that answer: it imports each module in turn and prints the ones that fail, so the next
+/// change to closure typing starts from a list rather than from a guess.
+///
+/// It is deliberately a measurement, not a guard on one construct: the failure it exists to explain
+/// was a whole-corpus regression, and the corpus is what it runs over.
+#[test]
+fn every_stdlib_module_analyses() {
+    let stdlib = workspace_root().join("stdlib");
+    let mut modules: Vec<String> = fs::read_dir(&stdlib)
+        .expect("read stdlib")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .collect();
+    modules.sort();
+    assert!(!modules.is_empty(), "no modules under {}", stdlib.display());
+
+    let mut failures: Vec<String> = Vec::new();
+    for module in &modules {
+        let dir = scratch(&format!("stdlib-{module}"));
+        let file = dir.join(format!("{module}_imports.nova"));
+        fs::write(&file, format!("use {module};\n\nfn main() -> int {{\n    return 0;\n}}\n"))
+            .expect("write source");
+        let binary = dir.join("program");
+        let build = Command::new(compiler())
+            .arg("build")
+            .arg(&file)
+            .arg("-o")
+            .arg(&binary)
+            .arg("--module-root")
+            .arg(&stdlib)
+            .output()
+            .expect("run nova-compiler build");
+        if !build.status.success() {
+            failures.push(format!(
+                "{module}: {}",
+                String::from_utf8_lossy(&build.stderr).trim()
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "these standard-library modules no longer analyse:\n{}",
+        failures.join("\n")
+    );
+}
