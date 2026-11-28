@@ -57,8 +57,12 @@ NOVA is pre-release and the gaps are deliberate and documented. The short list:
   shape. A variant with two payload fields does not lower.
 - **`int` → `float` is the only implicit conversion.** Everything else must be
   written out.
-- **No `async`/`await` in the language.** The runtime crate has futures and
-  channels; the language does not expose them.
+- **No `async`/`await`, and no concurrency at all.** There is no runtime crate to
+  expose: the one that described futures and channels was deleted because nothing
+  depended on it and no generated program linked it
+  ([ADR 0021](../adr/0021-delete-runtime-crate.md)). The absence is a decision, not
+  an oversight — [chapter 13](13_concurrency.md) records why a thread does not fit a
+  backend contract that is one program in and one string out.
 - **The package registry is not implemented.** Dependencies are recorded in a
   manifest and not built; every command that would reach the registry refuses.
 - **The debugger runs, breaks, steps, inspects and walks the stack.** `run` starts the program
