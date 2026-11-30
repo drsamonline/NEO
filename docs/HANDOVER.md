@@ -19,41 +19,52 @@ and nothing measured them in this file. What is stable lives in `docs/status.jso
 | version, source lines, ADR count, gate list, stdlib size | `docs/status.json` — gated |
 | test and coverage counts | CI, on the commit you are looking at; `coverage-floor.txt` holds the ratchet |
 
-## State as of 2026-11-27
+## State as of 2026-11-30
 
-Three language questions were open when this file was last rewritten. All three now have an
-accepted ADR, and one of them produced a feature:
-
-| Question | Answer | Where |
-|---|---|---|
-| Concurrency | **absent, by decision** — the backend contract returns one string, and a thread does not fit that on JS or WASM | [ADR 0020](adr/0020-concurrency-model.md) |
-| The unused `runtime/` crate | **deleted** — 2,480 lines nothing depended on | [ADR 0021](adr/0021-delete-runtime-crate.md) |
-| `Result<T, E>` | **built as sugar** over the generic enum the language already had: `Ok(7)` needs no declaration and no `Result.` prefix | [ADR 0022](adr/0022-result-type.md) |
-
-ADR 0022 is worth reading for its "Found while building it" section rather than its decision: the
-first design was wrong, CI proved it by breaking a passing test, and the failure is what revealed
-that the enum path already bound two payload types in one match. **A design that starts from "what
-does the machinery already do" would have found that in an hour.**
-
-The v0.8.0 release failed once before it published: the macOS build stopped at
-`cannot find value PTRACE_ATTACH in crate libc`, because `nova-dbg` attaches with `ptrace` and that is
-a Linux interface. Nothing was published — the workflow builds before it uploads, and the release it
-had created was a draft — and the fix was to build `--exclude nova-dbg` off Linux, plus the sentence
-in `COMPATIBILITY.md` that would have prevented the failure. **A release failed on something the code
-had always known**, which is the same defect shape as everything else in this file.
-
-What is genuinely left:
-
-| Item | Blocked by |
+| | |
 |---|---|
-| ~~closure types in sema~~ | **done** — a closure has `Type::Function` from its annotations, or inferred from a float literal in the body (one rule, `nova_common::ast`, used by sema *and* the lowerer); a call through it is checked (`E0308`); and a float body that says nothing about the parameter is refused rather than typed `int`. ADR 0024, options C and A |
-|---|---|
-| ~~`nova-dbg` in the macOS and Windows archives~~ | **done** — PR #203 gated `attach` on `target_os = "linux"`; the v0.8.1 dry run on 2026-11-27 built all three platforms green; the `--exclude nova-dbg` branch is gone, so every archive from v0.8.1 on carries four binaries |
-| ~~`print <name>` in the debugger~~ | **done** — reads a local by name and type from a stopped process, with a live test that asserts the value; see ADR 0023 |
-| WASM float struct fields, non-`int` closures | rejected by `validate` rather than miscompiled — a decision, not a defect |
-| ~~A release after v0.7.0~~ | **done** — v0.8.0 published 2026-11-27 |
+| `master` | `7d817f6` |
+| Release | **v0.8.4**, published 2026-11-28, verified by downloading the Linux archive and its SHA-256 |
+| Tests | **345** |
+| Parity programs | **11**, every one compared across all four backends |
+| ADRs | **24**, all accepted or closed — none proposed |
+| Gates | **16** `tools/*-check.py` + `status.py`, all passing |
+| Spec | 25 of 25 chapters, and closures now have one |
+| Stdlib | 249 of 249 functions, `every_stdlib_module_analyses` green |
+| Branches | 1 · Open PRs 0 · Open issues 0 |
+| WASM refusals | **6**, down from 9 |
 
-## What is done
+### What changed since the 27th
+
+Floats, all the way down, and the closure work that followed:
+
+| Item | State |
+|---|---|
+| `print` of a `float` on WebAssembly | **done** — a `print_f64` host import formats with `printf("%g")` |
+| A struct with a `float` field | **done** — a slot carries its width; `f64` is eight bytes, aligned |
+| A closure taking or returning a `float` | **done** — table types are keyed by signature shape |
+| A closure has a type | **done** — from its annotations, or inferred from a float literal; **one rule, two callers** (`nova_common::ast`) |
+| A call through a closure value | **done** — checked with `E0308`, the same code a named function gets |
+| An unannotated parameter with a float body | **refused**, not typed `int` — the alternative was four different answers |
+| `semantic analysis failed inside an imported module` | **fixed** — it now prints the diagnostics it was holding |
+| Stale refusal rows in `COMPATIBILITY.md` | **fixed, and gated** — `backend-limits-check` now checks both directions |
+
+### What is left
+
+| Item | State |
+|---|---|
+| Closure parameter inference from the body, beyond a float literal | **not done, and not needed yet.** The rule covers the case the corpus hits; a wider one is an inference pass, and a wrong one produces a plausible number from the wrong type |
+| The six remaining WebAssembly refusals | **decisions, not defects.** Each is named in `COMPATIBILITY.md` with its reason |
+| Everything else the repository has listed about itself | **done, or refused with a measured reason** |
+
+### The lesson this stretch cost
+
+Three PRs were closed unmerged on closure typing before the fourth worked. The difference was not a
+better design — the ADR had the right design from the start — it was **measuring first**: a test that
+listed which stdlib modules broke, and a refusal that printed its own diagnostics instead of saying
+"please report this". **Two closed PRs were spent on a message that had the answer in its hand.**
+
+## What is done## What is done
 
 | Stage | State |
 |---|---|
