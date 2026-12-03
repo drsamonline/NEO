@@ -478,11 +478,28 @@ impl RustBackend {
             }
             SirExpr::Call { callee, args } => {
                 let params = self.signatures.get(callee).cloned().unwrap_or_default();
+                // The runtime's array helpers are *emitted* above, not declared in the
+                // program, so they are absent from `signatures` and the parameter-type
+                // rule below cannot see their receivers. `nova_array_len` takes
+                // `&Vec<i32>` and was called with a `Vec` — `expected &Vec<_>, found
+                // Vec<_>` — which the array-`for` lowering is the first thing to reach
+                // from a program, because `array_len()` in the standard library never
+                // ran on this backend.
+                let receiver = match callee.as_str() {
+                    "nova_array_len" => Some("&"),
+                    "nova_array_push" => Some("&mut "),
+                    _ => None,
+                };
                 let args_str: Vec<String> = args
                     .iter()
                     .enumerate()
                     .map(|(index, arg)| {
                         let value = self.expr_to_rust(arg);
+                        if index == 0 {
+                            if let Some(prefix) = receiver {
+                                return format!("{prefix}{value}");
+                            }
+                        }
                         let is_array = params
                             .get(index)
                             .is_some_and(|typ| typ.contains('[') || typ.eq_ignore_ascii_case("array"));
