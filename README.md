@@ -4,8 +4,13 @@
 
 # NOVA — Semantic Programming Platform
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<!-- visual:start -->
+<p align="center">
+  <img src="assets/readme/card.svg" alt="NEO — NOVA — a statically typed, compiled systems programming language whose compiler lowers to C, JavaScript, Rust and WebAssembly." width="100%">
+</p>
+<!-- visual:end -->
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![NOVA compiler workspace](docs/preview-desktop.png)
 
@@ -36,7 +41,6 @@
 </div>
 
 ---
-
 
 ## Overview
 
