@@ -485,9 +485,11 @@ impl RustBackend {
                 // Vec<_>` — which the array-`for` lowering is the first thing to reach
                 // from a program, because `array_len()` in the standard library never
                 // ran on this backend.
+                // Only `len` needs it: the lowerer already hands `push` an `AddressOf`,
+                // so a prefix here double-borrowed and `rustc` answered E0596 ("cannot
+                // borrow `arr` as mutable") on every program that pushed.
                 let receiver = match callee.as_str() {
                     "nova_array_len" => Some("&"),
-                    "nova_array_push" => Some("&mut "),
                     _ => None,
                 };
                 let args_str: Vec<String> = args
