@@ -1820,14 +1820,137 @@ impl Lowerer {
             Pattern::Identifier(n) => n.clone(),
             _ => "_".to_string(),
         };
+        // `for x in <array>` is lowered here, into an index loop, rather than in each
+        // backend — see ADR 0025. A backend that has to know about arrays to iterate one
+        // is a backend that can disagree with the other three about it, and the trap the
+        // four of them shared ("for over this iterable") was the same bug written once.
+        if let Some(element) = self.array_for_element(iterable) {
+            if pattern_name != "_" {
+                return self.lower_array_for_statement(pattern_name, iterable, element, body);
+            }
+        }
         let iterable_expr = self.lower_expr(iterable);
         let body_stmts: Vec<SirStatement> = self.lower_branch(body);
-        
+
         SirStatement::For {
             pattern: pattern_name,
             iterable: iterable_expr,
             body: body_stmts,
         }
+    }
+
+    /// The element type when `iterable` is an array this lowering can iterate.
+    ///
+    /// `None` keeps the old path, which for anything that is not a range is the named
+    /// trap. Two things are deliberately excluded:
+    ///
+    /// - a **range** (`a..b`, `range(a, b)`) is not an array and keeps its own lowering;
+    /// - an array whose element is not `int`. `NovaArray` is `{ int *data; len; cap; }`,
+    ///   so a `[float]` or a `[String]` is a different struct with its own accessors
+    ///   (DEV_PLAN.md, "Known limitations"). Iterating one through `nova_array_get`
+    ///   would emit C that reads an `int` out of a `char *` — the silent-wrong-answer
+    ///   failure this repository exists to refuse.
+    fn array_for_element(&self, iterable: &Expr) -> Option<String> {
+        match iterable.unspanned() {
+            Expr::Range(..) => return None,
+            Expr::Call(callee, _)
+                if matches!(callee.unspanned(), Expr::Identifier(name) if name == "range") =>
+            {
+                return None
+            }
+            _ => {}
+        }
+        let typ = strip_reference(&self.expr_type(iterable)?).to_string();
+        if !typ.starts_with('[') {
+            return None;
+        }
+        let element = array_element_type(&typ)?;
+        let element = element.split(';').next().unwrap_or("").trim().to_string();
+        (element == "int").then_some(element)
+    }
+
+    /// `for x in arr` becomes a block holding an index loop.
+    ///
+    /// Two details make the desugaring honest rather than merely plausible:
+    ///
+    /// - A **literal or a call** is bound to a temporary first, because the `while`
+    ///   condition is evaluated on every turn and `for x in f()` would otherwise call `f`
+    ///   per element. A variable — including a `&mut [int]` parameter, which
+    ///   `lower_array_value` dereferences — is already a place and is used where it
+    ///   stands; copying it into a temporary is a move in Rust, which is how the first
+    ///   version of this broke the Rust backend while C and JavaScript stayed green.
+    /// - The index is stepped **before** the body, so a `continue` still advances — the
+    ///   classic way this desugaring lies — and a `break` leaves the block exactly as it
+    ///   leaves a range loop.
+    fn lower_array_for_statement(
+        &mut self,
+        pattern_name: String,
+        iterable: &Expr,
+        element: String,
+        body: &nova_common::Block,
+    ) -> SirStatement {
+        self.temp_counter += 1;
+        let id = self.temp_counter;
+        let index_name = format!("__nova_for_index{id}");
+        let array_type = self
+            .expr_type(iterable)
+            .map(|typ| strip_reference(&typ).to_string())
+            .unwrap_or_else(|| format!("[{element}]"));
+        let array_value = self.lower_array_value(iterable);
+        let body_stmts = self.lower_branch(body);
+
+        let mut prelude: Vec<SirStatement> = Vec::new();
+        let array_ref = match iterable.unspanned() {
+            Expr::Array(_) | Expr::Call(..) => {
+                let array_name = format!("__nova_for_array{id}");
+                prelude.push(SirStatement::Let {
+                    name: array_name.clone(),
+                    typ: Some(array_type),
+                    value: array_value,
+                });
+                SirExpr::Var(array_name)
+            }
+            _ => array_value,
+        };
+
+        let index = || SirExpr::Var(index_name.clone());
+        let mut loop_body: Vec<SirStatement> = Vec::with_capacity(body_stmts.len() + 2);
+        loop_body.push(SirStatement::Let {
+            name: pattern_name,
+            typ: Some(element),
+            value: SirExpr::Index {
+                array: Box::new(array_ref.clone()),
+                index: Box::new(index()),
+            },
+        });
+        loop_body.push(SirStatement::Expr(SirExpr::Assign {
+            target: index_name.clone(),
+            value: Box::new(SirExpr::BinOp {
+                left: Box::new(index()),
+                op: SirBinOp::Add,
+                right: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+            }),
+        }));
+        loop_body.extend(body_stmts);
+
+        prelude.push(SirStatement::Let {
+            name: index_name.clone(),
+            typ: Some("int".to_string()),
+            value: SirExpr::Literal(SirLiteral::Int(0)),
+        });
+        prelude.push(SirStatement::While {
+            condition: SirExpr::BinOp {
+                left: Box::new(index()),
+                op: SirBinOp::Lt,
+                right: Box::new(SirExpr::Call {
+                    callee: "nova_array_len".to_string(),
+                    args: vec![array_ref],
+                }),
+            },
+            body: loop_body,
+        });
+
+        SirStatement::Block(prelude)
     }
 
 
