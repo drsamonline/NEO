@@ -9,7 +9,11 @@ Three places name the codes a user can see:
 - `docs/errors.md` — what a reader is told exists;
 - `COMPATIBILITY.md` — what a *program* is told it can rely on, which promised the same
   set and was missing `E0010` until 2026-11-26. A list in two places drifts; this makes
-  the second place part of the check.
+  the second place part of the check;
+- `tests/diagnostics/*.nova` — the golden cases. A code with no case is a code whose
+  message, span and `help:` line are pinned by nothing, and every other check above
+  would still be green. That hole is closed here: a code the compiler can emit must have
+  at least one fixture that provokes it.
 
 Any pair disagreeing is a bug: a code the compiler emits but `explain` cannot
 describe, or a documented code that no longer fires. This checks all three, and it
@@ -94,18 +98,37 @@ def main() -> int:
         for code in sorted(a):
             problems.append(f"{code}: {label} ({a_name} has it, {b_name} does not)")
 
+    # Golden-case coverage: a code with no fixture is unpinned, and diagnostic-check.py
+    # cannot notice because it only runs the cases that exist.
+    fixtures = sorted((ROOT / "tests" / "diagnostics").glob("*.nova"))
+    covered: dict[str, list[str]] = {}
+    for fixture in fixtures:
+        for code in re.findall(r"//~\s*(?:ERROR|WARNING)\s+(" + CODE + r")", fixture.read_text(encoding="utf-8")):
+            covered.setdefault(code, []).append(fixture.name)
+    uncovered = sorted(emitted - set(covered))
+    orphan = sorted(set(covered) - emitted)
+    print(f"golden cases ({len(fixtures)}): {sum(len(v) for v in covered.values())} annotation(s) "
+          f"over {len(covered)} code(s)")
+    for code in sorted(covered):
+        print(f"  {code}: {', '.join(covered[code])}")
+    for code in uncovered:
+        problems.append(f"{code}: emitted by the compiler but no tests/diagnostics case provokes it")
+    for code in orphan:
+        problems.append(f"{code}: a golden case expects it, but the compiler never emits it")
+
     if problems:
         print()
         for problem in problems:
             print(f"FAIL {problem}")
         print(
             "\nEvery code must be attached with `.with_code`, described in "
-            "`ERROR_CODES`, given a section in `docs/errors.md`, and promised in "
-            "`COMPATIBILITY.md`'s error-codes line."
+            "`ERROR_CODES`, given a section in `docs/errors.md`, promised in "
+            "`COMPATIBILITY.md`'s error-codes line, and provoked by at least one "
+            "`tests/diagnostics/*.nova` fixture."
         )
         return 1
 
-    print("\nall three agree")
+    print("\nall four agree, and every code has a golden case")
     return 0
 
 
