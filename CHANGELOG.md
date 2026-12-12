@@ -6,7 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
-Nothing yet.
+A loop over an array iterates.
+
+`for x in [10, 20, 30]` used to compile, run and iterate zero times; since 0.8.2 it trapped
+with `for over this iterable`. Neither is a loop. The lowering now happens once, in the
+front end, as an index loop every backend already implements — so C, JavaScript, Rust and
+WebAssembly cannot disagree about it, and `tests/parity/for_array.nova` makes them prove
+that on every push. [ADR 0025](docs/adr/0025-array-for.md).
+
+### Added
+- **`for x in <array>`.** The iterable is evaluated once, `continue` still advances the
+  index and `break` still leaves the loop — the two ways a desugaring into a `while`
+  usually lies, each asserted.
+- **`tests/parity/for_array.nova`** — a sum over a parameter, a sum over a literal, a
+  `continue`/`break` pair, an empty array and two nested loops, compared across backends.
+
+### Fixed
+- **The Rust backend could not call `nova_array_len`.** Its prelude takes `&Vec<i32>` and
+  the emitter passed the value, so the first program to call it did not compile. The
+  standard library's `array_len()` had never run on that backend, which is why nothing
+  noticed. `nova_array_push`'s `&mut` receiver is the same fix.
+
+### Changed
+- **The trap stays for what is still unsupported**, and says so: a `String`, a `[float]`, a
+  `[String]`, or an unannotated `let empty = []` is refused rather than iterated wrongly.
+  `NovaArray` carries `int` slots (ADR 0003), and a wrong answer is worse than a refusal.
 
 ## [0.8.4] - 2026-11-29
 
