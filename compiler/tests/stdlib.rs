@@ -505,26 +505,110 @@ fn main() -> int {
     assert_eq!(stdout.trim(), expected.join("\n"));
 }
 
-/// `for` over an array is not implemented, and says so instead of doing nothing.
+/// `for x in <array>` iterates, once, in order — and the three ways the desugaring could
+/// have lied are each asserted.
 ///
-/// The backend emitted a comment and an empty loop body, so the loop compiled, ran, and
-/// iterated zero times — a program that looks like it sums an array and returns 0. It
-/// traps now, and this asserts the trap rather than the wrong answer.
+/// It used to be a trap. Before that it was worse: the backend emitted a comment and an
+/// empty loop body, so `for x in [10, 20, 30]` compiled, ran, and iterated zero times — a
+/// program that looks like it sums an array and prints 0.
+///
+/// The lowering is an index loop (ADR 0025), so the cases that matter are the ones an
+/// index loop gets wrong if it is written carelessly: an **expression** iterable is
+/// evaluated once, not once per element; `continue` still advances; `break` still leaves;
+/// and two loops nested do not share an index.
 #[test]
-fn for_over_an_array_is_rejected() {
+fn for_over_an_array_iterates() {
+    if !c_compiler_available() {
+        eprintln!("skipping: no host C compiler available (set CC)");
+        return;
+    }
+    let stdout = run_with_stdlib(
+        "for_array",
+        r#"
+use core;
+
+fn sum_of(values: [int]) -> int {
+    let mut total = 0;
+    for value in values {
+        total = total + value;
+    }
+    return total;
+}
+
+fn main() -> int {
+    let numbers = [10, 20, 30];
+    print(sum_of(numbers));
+    print(sum_of([1, 2, 3, 4]));
+
+    let mut kept = 0;
+    for n in [1, 2, 3, 4, 5] {
+        if n == 2 { continue; }
+        if n == 5 { break; }
+        kept = kept + n;
+    }
+    print(kept);
+
+    let empty: [int] = [];
+    let mut seen = 0;
+    for e in empty {
+        seen = seen + 1;
+    }
+    print(seen);
+
+    let mut pairs = 0;
+    for a in [1, 2] {
+        for b in [3, 4] {
+            pairs = pairs + a * b;
+        }
+    }
+    print(pairs);
+    print(counted_sum());
+    return 0;
+}
+
+static CALLS: int = 0;
+
+fn counted() -> [int] {
+    CALLS = CALLS + 1;
+    return [1, 2, 3];
+}
+
+fn counted_sum() -> int {
+    let mut total = 0;
+    for x in counted() {
+        total = total + x;
+    }
+    print(CALLS);
+    return total;
+}
+"#,
+    );
+    // `CALLS` is 1, not 3: the iterable is evaluated once, not once per element.
+    assert_eq!(stdout.trim(), "60\n10\n8\n0\n21\n1\n6");
+}
+
+/// An iterable that is still not an array of `int` keeps the named trap.
+///
+/// The rule is deliberately narrow: `NovaArray` is `{ int *data; len; cap; }`, so a
+/// `[float]` or a `[String]` is a different struct with its own accessors, and a `String`
+/// is not an array at all. Iterating one through `nova_array_get` would read an `int` out
+/// of a `char *` — a wrong answer, which is the one outcome this repository refuses to
+/// ship.
+#[test]
+fn for_over_a_string_is_still_refused() {
     if !c_compiler_available() {
         eprintln!("skipping: no host C compiler available (set CC)");
         return;
     }
     let (_stdout, stderr) = run_expecting_rejection(
-        "for_array",
+        "for_string",
         r#"
 use core;
 
 fn main() -> int {
     let mut n = 0;
-    for x in [10, 20, 30] {
-        n = n + x;
+    for c in "abc" {
+        n = n + 1;
     }
     print(n);
     return 0;

@@ -32,7 +32,7 @@
 <a href="backends/"><img src="https://img.shields.io/badge/Backends-4%20targets-orange?style=flat-square" alt="4 backend targets"></a>
 <a href="https://img.shields.io/badge/language-Rust-dea584"><img src="https://img.shields.io/badge/language-Rust-dea584?style=flat-square" alt="Rust"></a>
 <a href="docs/manifest.webmanifest"><img src="https://img.shields.io/badge/PWA-offline%20ready-5b9dff?style=flat-square" alt="Offline PWA"></a>
-<a href="tests/parity/"><img src="https://img.shields.io/badge/parity-11%20programs-48d597?style=flat-square" alt="11 parity programs"></a>
+<a href="tests/parity/"><img src="https://img.shields.io/badge/parity-12%20programs-48d597?style=flat-square" alt="12 parity programs"></a>
 
 **[Landing page](https://drsamonline.github.io/NEO/)** · **[Examples](examples/)** · **[Language spec](docs/language/)** · **[Development plan](DEV_PLAN.md)** · **[Architecture](ARCHITECTURE.md)** · **[All projects](https://drsamonline.github.io/)**
 
@@ -66,7 +66,7 @@ NOVA is a statically-typed, compiled systems programming language with a complet
   separately — `parity: FAILED (... disagree with the reference: c, js)` against
   `parity: INCOMPLETE (... held — install the toolchain to check: wasm)` — because a
   wrong answer and an unanswered question are not the same result.
-- **345 `#[test]` functions across the workspace** (`cargo test --workspace`; the WASM
+- **346 `#[test]` functions across the workspace** (`cargo test --workspace`; the WASM
   execution tests need `node` and `wat2wasm`). CI runs them on every push.
 
 **✅ Phase 2: a Rust runtime crate that was never wired in — deleted 2026-11-26**
@@ -234,7 +234,7 @@ with `wc -l` rather than by hand; a stale table is how this one drifted from
 | Live demo | [drsamonline.github.io/NEO](https://drsamonline.github.io/NEO/) |
 | Author | [Dr Sohil Momin](https://drsamonline.github.io/) |
 | Status | Pre-release: Phase 1 complete, Phase 3 partial, Phase 4 in progress |
-| Tests | 247 passing, 0 failing, 0 ignored (`cargo test --workspace`); 11 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
+| Tests | 247 passing, 0 failing, 0 ignored (`cargo test --workspace`); 12 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
 | License | MIT (see [LICENSE](LICENSE)) |
 | Releases | [`v0.8.4`](https://github.com/drsamonline/NEO/releases/tag/v0.8.4) — three platform archives with SHA-256 checksums, each carrying all four binaries. `nova-dbg` builds everywhere and refuses in words off Linux, where `ptrace` is not the same interface. The two earliest releases (`v0.6.0`, `v0.6.1`) are empty: both tagged on one commit with no artifacts. |
 
