@@ -58,6 +58,7 @@ about a decision are about a reading of it that nobody chose.
 | [0022](0022-result-type.md) | `Result<T, E>` — sugar over the enum that already existed | accepted |
 | [0023](0023-print-variable.md) | `print <name>` — the DWARF model is dead weight, and the information is already in the binary | accepted (C, then A: works) |
 | [0024](0024-closure-parameter-inference.md) | closure parameter types — inferred from the body when it says so, refused when it does not | accepted (C and A) |
+| [0025](0025-array-for.md) | `for x in <array>` — lowered once in the front end into an index loop, not four times in the backends | accepted |
 
 ## Writing one
 

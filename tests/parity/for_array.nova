@@ -1,0 +1,51 @@
+use core;
+
+fn sum_of(values: [int]) -> int {
+    let mut total = 0;
+    for value in values {
+        total = total + value;
+    }
+    return total;
+}
+
+static CALLS: int = 0;
+
+fn counted() -> [int] {
+    CALLS = CALLS + 1;
+    return [1, 2, 3];
+}
+
+fn main() -> int {
+    let numbers = [10, 20, 30];
+    print(sum_of(numbers));
+
+    // The iterable is an expression, and it is evaluated once: a call in a `while`
+    // condition would run the function on every turn.
+    print(sum_of([1, 2, 3, 4]));
+
+    // `continue` still advances the index; `break` leaves the loop.
+    let mut kept = 0;
+    for n in [1, 2, 3, 4, 5] {
+        if n == 2 { continue; }
+        if n == 5 { break; }
+        kept = kept + n;
+    }
+    print(kept);
+
+    // An empty array iterates zero times.
+    let empty: [int] = [];
+    let mut seen = 0;
+    for e in empty {
+        seen = seen + 1;
+    }
+    print(seen);
+
+    // The iterable is evaluated once, not once per element.
+    let mut total = 0;
+    for x in counted() {
+        total = total + x;
+    }
+    print(total);
+    print(CALLS);
+    return 0;
+}

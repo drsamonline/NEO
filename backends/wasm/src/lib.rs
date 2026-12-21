@@ -1238,8 +1238,18 @@ impl WasmBackend {
                     self.generate_statement(stmt);
                 }
             }
-            SirStatement::Break => self.writeln("br 1"),
-            SirStatement::Continue => self.writeln("br 0"),
+            // `break` and `continue` name their targets, and the names are not a
+            // style choice. A relative depth counts every label between the branch
+            // and its loop, and `if n == 2 { continue; }` puts exactly one there:
+            // the `if`'s own `then` block. `br 0` therefore left the `then` block
+            // and fell through to the rest of the loop body — the `continue` did
+            // nothing and `kept` came out 10 instead of 8, which
+            // tests/parity/for_array.nova caught on this backend alone (C, JS and
+            // Rust were green). `$break` and `$continue` are the labels `While`
+            // already declares, and an inner loop shadows an outer one, so the
+            // nearest loop is still the one that is branched to.
+            SirStatement::Break => self.writeln("br $break"),
+            SirStatement::Continue => self.writeln("br $continue"),
         }
     }
 
@@ -2171,6 +2181,53 @@ mod tests {
         assert!(code.contains("(i32.const 2)"), "{code}");
         assert!(code.contains("(i32.store)"), "{code}");
         assert!(!code.contains("array: unsupported"), "{code}");
+    }
+
+    #[test]
+    fn a_continue_inside_an_if_branches_to_the_loop_and_not_to_the_if() {
+        // A relative depth is only right while nothing wraps the branch, and the
+        // ordinary spelling of `continue` does wrap it: `if n == 2 { continue; }`
+        // puts the `if`'s `then` block between the branch and the loop, so `br 0`
+        // left the `then` block, fell through the rest of the body and skipped
+        // nothing at all. The parity program still printed 10 instead of 8 on this
+        // backend while C, JavaScript and Rust were green — a backend that is the
+        // only one wrong is exactly what a per-backend test is for.
+        let mut program = empty_program();
+        program.functions.push(SirFunction {
+            name: "main".to_string(),
+            params: vec![],
+            return_type: Some("int".to_string()),
+            body: vec![SirStatement::While {
+                condition: SirExpr::BinOp {
+                    left: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+                    op: SirBinOp::Lt,
+                    right: Box::new(SirExpr::Literal(SirLiteral::Int(2))),
+                },
+                body: vec![SirStatement::If {
+                    condition: SirExpr::BinOp {
+                        left: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+                        op: SirBinOp::Eq,
+                        right: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+                    },
+                    then_block: vec![SirStatement::Continue],
+                    else_block: None,
+                }],
+            }],
+            env_type: None,
+            span: Span::default(),
+        });
+        assert!(validate(&program).is_ok(), "the program is valid SIR");
+
+        let mut backend = WasmBackend::new();
+        let wat = backend.generate(&program);
+        assert!(
+            wat.contains("br $continue"),
+            "`continue` must name the loop it belongs to:\n{wat}"
+        );
+        assert!(
+            !wat.lines().any(|line| line.trim() == "br 0"),
+            "a numeric depth cannot survive the `if` that wraps it:\n{wat}"
+        );
     }
 
     #[test]

@@ -40,9 +40,19 @@ for i in 0..10 {
 }
 ```
 
-The iterable is an expression — in practice a range, `start..end`, which is exclusive of
-`end`. The loop variable is a fresh binding each iteration. Arrays are **not** iterable
-yet, which is why `stdlib` has `array_len` and indexing rather than `for x in arr`.
+The iterable is an expression — a range, `start..end`, which is exclusive of `end`, or an
+array of `int`:
+
+```nova
+for x in [10, 20, 30] {
+    print(x);
+}
+```
+
+The loop variable is a fresh binding each iteration, and the iterable is evaluated once.
+`continue` steps to the next element and `break` leaves the loop, as they do in a range
+loop. An array of anything other than `int` — and a `String` — is refused by name rather
+than iterated wrongly; see [ADR 0025](../adr/0025-array-for.md).
 
 ## `match`
 
@@ -85,7 +95,8 @@ standard C rather than a GCC statement expression.
 
 ## What is missing
 
-- No `for x in array`, no iterators, no `yield`.
+- No iterators, no `yield`, no `for x in <String>`; `for x in <array>` iterates an array of
+  `int` only (ADR [0025](../adr/0025-array-for.md)).
 - No labelled `break`, no `break` with a value.
 - No exhaustiveness checking, so a missing `match` arm is a zero rather than an error.
 - No `do ... while`, no `goto`.
