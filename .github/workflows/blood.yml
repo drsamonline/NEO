@@ -74,7 +74,7 @@ jobs:
               echo "::error file=$program::emitted Blood did not type-check"
               fail=1
             fi
-          done < <(find examples -name '*.nova' | sort)
+          done < <(find examples tests/parity -name '*.nova' | sort)
 
           echo "checked $checked program(s), held $held refusal(s)"
           if [ "$checked" -eq 0 ]; then
