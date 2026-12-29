@@ -15,7 +15,8 @@ nova-compiler emit examples/fibonacci.nova --target blood > main.blood
 
 **The subset is B1–B4 and nothing more:** `int`, `bool`, `float` and `string` values,
 `print`, arithmetic, `if`, `while`, functions, recursion, structs and tuples, `for` over
-a range, `match`, and `int` arrays as locals and as parameters. Everything else is refused by `validate`,
+a range, `match`, block expressions of `let`/expression statements, and `int` arrays as
+locals and as parameters. Everything else is refused by `validate`,
 by name, and the list is in `COMPATIBILITY.md`.
 
 Two Blood facts shape the emitter:

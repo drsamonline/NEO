@@ -277,7 +277,26 @@ fn validate_expr(
                 None => Ok(()),
             }
         }
-        SirExpr::Block(..) => Err("a block expression"),
+        SirExpr::Block(stmts, tail) => {
+            // A block of `let`s and expressions is a Blood block expression on one
+            // line. Anything with control flow inside is not: that would need the
+            // multi-line emitter, and it is refused rather than half-emitted.
+            for stmt in stmts {
+                match stmt.peel() {
+                    SirStatement::Let { value, .. } => {
+                        validate_expr(value, known, structs, signatures)?
+                    }
+                    SirStatement::Expr(expr) => {
+                        validate_expr(expr, known, structs, signatures)?
+                    }
+                    _ => return Err("a block expression"),
+                }
+            }
+            match tail {
+                Some(tail) => validate_expr(tail, known, structs, signatures),
+                None => Ok(()),
+            }
+        }
         SirExpr::Array(items) => {
             // An array is a `Vec<i64>` here, so an element that is visibly not an
             // `int` is refused rather than emitted into a vector of the wrong type.
@@ -694,6 +713,7 @@ impl BloodBackend {
                     None => format!("if {} {{ {} }}", cond, then),
                 }
             }
+            SirExpr::Block(stmts, tail) => self.block_expr(stmts, tail.as_deref()),
             SirExpr::Array(items) => {
                 // A one-line block expression: `Vec` has no literal form.
                 let mut parts: Vec<String> =
@@ -835,6 +855,33 @@ impl BloodBackend {
         }
     }
 
+    /// `{ let y: i64 = 3; (y + 4) }` — Blood's block expression, on one line.
+    ///
+    /// `validate` has already refused anything but `let` and expression
+    /// statements, so nothing here needs the multi-line emitter.
+    fn block_expr(&self, stmts: &[SirStatement], tail: Option<&SirExpr>) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        for stmt in stmts {
+            match stmt.peel() {
+                SirStatement::Let { name, typ, value } => {
+                    let declared = typ.clone().unwrap_or_else(|| self.infer_type(value));
+                    parts.push(format!(
+                        "let {}: {} = {}",
+                        name,
+                        self.blood_type(&declared),
+                        self.expr(value)
+                    ));
+                }
+                SirStatement::Expr(expr) => parts.push(self.expr(expr)),
+                _ => {}
+            }
+        }
+        if let Some(tail) = tail {
+            parts.push(self.expr(tail));
+        }
+        format!("{{ {} }}", parts.join("; "))
+    }
+
     /// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
     fn blood_type(&self, typ: &str) -> String {
         let base = typ.trim();
@@ -909,6 +956,7 @@ impl BloodBackend {
                 }
             }
             SirExpr::Typed { typ, .. } => typ.clone(),
+            SirExpr::Block(_, Some(tail)) => self.infer_type(tail),
             SirExpr::If { then_expr, .. } => self.infer_type(then_expr),
             SirExpr::Assign { value, .. } => self.infer_type(value),
             SirExpr::Array(_) => "int[]".to_string(),
@@ -1828,6 +1876,37 @@ mod tests {
             value: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
         })]);
         assert_eq!(validate(&touched), Err("a global variable"));
+    }
+
+    #[test]
+    fn a_block_expression_is_one_line() {
+        let source = program(vec![function(
+            "main",
+            "int",
+            vec![
+                SirStatement::Let {
+                    name: "x".to_string(),
+                    typ: None,
+                    value: SirExpr::Block(
+                        vec![SirStatement::Let {
+                            name: "y".to_string(),
+                            typ: Some("int".to_string()),
+                            value: SirExpr::Literal(SirLiteral::Int(3)),
+                        }],
+                        Some(Box::new(SirExpr::BinOp {
+                            left: Box::new(SirExpr::Var("y".to_string())),
+                            op: SirBinOp::Add,
+                            right: Box::new(SirExpr::Literal(SirLiteral::Int(4))),
+                        })),
+                    ),
+                },
+                SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+            ],
+        )]);
+
+        assert_eq!(validate(&source), Ok(()));
+        let code = BloodBackend::new().generate(&source);
+        assert!(code.contains("let x: i64 = { let y: i64 = 3; (y + 4) }"), "{code}");
     }
 
     #[test]

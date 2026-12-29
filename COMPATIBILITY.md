@@ -121,7 +121,7 @@ Everything else is refused by name.
 | a cast | *a cast* |
 | a reference (`&x`, `*x`) outside an array argument, where it is the lowerer's borrow marker | *a reference* |
 | a struct whose name was not declared | *a struct* |
-| a block expression | *a block expression* |
+| a block expression whose statements are not `let` or an expression (control flow inside) | *a block expression* |
 | a `print` with more than one argument | *a multi-argument print* |
 | a standard-library call other than `array_push` / `array_len` | *a builtin call* |
 | a parameter of a type outside int, bool, string, void, a struct and an `int` array | *a parameter of this type* |

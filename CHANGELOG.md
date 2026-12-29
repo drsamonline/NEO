@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: block expressions.** `{ let y = 3; y + 4 }` is a one-line Blood block
+  expression. A block whose statements include control flow is refused by name — it would
+  need the multi-line emitter, and half-emitting it is worse than saying no.
+  `tests/parity/blocks.nova` now checks.
 - **Blood backend: stdout parity with the C reference.** `blood.yml` now builds the emitted
   Blood with `blood build` and runs it beside the C reference, diffing stdout and exit status:
   all five examples the backend accepts agree. The first run found that `print` was not ending
