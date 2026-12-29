@@ -6,9 +6,8 @@
 //! `String`s comparing pointers; nothing in CI said a word, because nothing ran the
 //! functions.
 //!
-//! **This is a start, not a claim of coverage.** 249 functions are declared and 248 are
-//! called by a test program here — `tools/stdlib-tests-check.py` measures it. The one left
-//! is `log_message`, which `debug`/`info`/`warn`/`error` reach. `math` is complete — every function it exports has an assertion. What is
+//! **This is a start, not a claim of coverage.** 249 functions are declared and all 249 are
+//! called by a test program here — `tools/stdlib-tests-check.py` measures it. `math` is complete — every function it exports has an assertion. What is
 //! asserted is asserted by value, checked against arithmetic or a published standard rather
 //! than against whatever the compiler happened to print, except where no value is knowable:
 //! `rand` is asserted deterministic under a seed, `cwd` non-empty, `now` positive.
@@ -1514,6 +1513,7 @@ use io;
 fn main() -> int {
     writeln("plain");
     write("direct");
+    log_message(LogLevel.FATAL, "a fatal");
     info("an info");
     warn("a warning");
     error("an error");
@@ -1533,6 +1533,9 @@ fn main() -> int {
     assert!(stdout.starts_with("plain\n"), "writeln must print the text and a newline");
     // `write` is the newline-less half of the pair, and nothing called it directly.
     assert!(stdout.contains("direct"), "write must print the text with no newline");
+    // The one logging entry point that had no direct call: the four helpers reach it.
+    assert!(stdout.contains("[FATAL]"), "log_message must write the level tag");
+    assert!(stdout.contains("a fatal"), "log_message must write the message");
     for (tag, message) in [
         ("[INFO]", "an info"),
         ("[WARN]", "a warning"),
