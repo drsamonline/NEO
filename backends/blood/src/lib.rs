@@ -79,6 +79,18 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
     }
     let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
     let structs: HashSet<&str> = program.structs.iter().map(|s| s.name.as_str()).collect();
+    // Callee -> its parameter types, so an array argument can be recognised by
+    // the slot it is passed to.
+    let signatures: HashMap<&str, Vec<&str>> = program
+        .functions
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_str(),
+                f.params.iter().map(|p| p.typ.as_str()).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
     for function in &program.functions {
         if !reachable.contains(&function.name) {
             continue;
@@ -95,11 +107,14 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             }
         }
         for param in &function.params {
-            if !is_supported_type(&param.typ, &structs) {
+            // An array parameter is supported: it is a `Vec<i64>`, and Blood's
+            // borrow convention (`mut v: Vec<i64>` when the function writes
+            // through it) is emitted from `mutated_params`.
+            if !is_supported_type(&param.typ, &structs) && !is_array_type(&param.typ) {
                 return Err("a parameter of this type");
             }
         }
-        validate_statements(&function.body, &known, &structs)?;
+        validate_statements(&function.body, &known, &structs, &signatures)?;
     }
     Ok(())
 }
@@ -108,29 +123,30 @@ fn validate_statements(
     stmts: &[SirStatement],
     known: &HashSet<&str>,
     structs: &HashSet<&str>,
+    signatures: &HashMap<&str, Vec<&str>>,
 ) -> Result<(), &'static str> {
     for stmt in stmts {
         match stmt.peel() {
-            SirStatement::Let { value, .. } => validate_expr(value, known, structs)?,
-            SirStatement::Expr(expr) => validate_expr(expr, known, structs)?,
-            SirStatement::Return(Some(expr)) => validate_expr(expr, known, structs)?,
+            SirStatement::Let { value, .. } => validate_expr(value, known, structs, signatures)?,
+            SirStatement::Expr(expr) => validate_expr(expr, known, structs, signatures)?,
+            SirStatement::Return(Some(expr)) => validate_expr(expr, known, structs, signatures)?,
             SirStatement::Return(None) => {}
             SirStatement::If {
                 condition,
                 then_block,
                 else_block,
             } => {
-                validate_expr(condition, known, structs)?;
-                validate_statements(then_block, known, structs)?;
+                validate_expr(condition, known, structs, signatures)?;
+                validate_statements(then_block, known, structs, signatures)?;
                 if let Some(else_block) = else_block {
-                    validate_statements(else_block, known, structs)?;
+                    validate_statements(else_block, known, structs, signatures)?;
                 }
             }
             SirStatement::While { condition, body } => {
-                validate_expr(condition, known, structs)?;
-                validate_statements(body, known, structs)?;
+                validate_expr(condition, known, structs, signatures)?;
+                validate_statements(body, known, structs, signatures)?;
             }
-            SirStatement::Block(body) => validate_statements(body, known, structs)?,
+            SirStatement::Block(body) => validate_statements(body, known, structs, signatures)?,
             SirStatement::For { iterable, body, .. } => {
                 // A `for` over a range is `for i in a..b`; anything else has no
                 // counterpart here.
@@ -142,28 +158,28 @@ fn validate_statements(
                 else {
                     return Err("a for loop over something that is not a range");
                 };
-                validate_expr(left, known, structs)?;
-                validate_expr(right, known, structs)?;
-                validate_statements(body, known, structs)?;
+                validate_expr(left, known, structs, signatures)?;
+                validate_expr(right, known, structs, signatures)?;
+                validate_statements(body, known, structs, signatures)?;
             }
             SirStatement::Switch {
                 scrutinee,
                 cases,
                 default,
             } => {
-                validate_expr(scrutinee, known, structs)?;
+                validate_expr(scrutinee, known, structs, signatures)?;
                 for (constant, body) in cases {
-                    validate_expr(constant, known, structs)?;
-                    validate_statements(body, known, structs)?;
+                    validate_expr(constant, known, structs, signatures)?;
+                    validate_statements(body, known, structs, signatures)?;
                 }
                 if let Some(default) = default {
-                    validate_statements(default, known, structs)?;
+                    validate_statements(default, known, structs, signatures)?;
                 }
             }
             SirStatement::Break => return Err("break"),
             SirStatement::Continue => return Err("continue"),
             SirStatement::Spanned(inner, _) => {
-                validate_statements(std::slice::from_ref(inner.as_ref()), known, structs)?
+                validate_statements(std::slice::from_ref(inner.as_ref()), known, structs, signatures)?
             }
         }
     }
@@ -174,6 +190,7 @@ fn validate_expr(
     expr: &SirExpr,
     known: &HashSet<&str>,
     structs: &HashSet<&str>,
+    signatures: &HashMap<&str, Vec<&str>>,
 ) -> Result<(), &'static str> {
     match expr {
         SirExpr::Literal(lit) => match lit {
@@ -187,7 +204,7 @@ fn validate_expr(
             if matches!(op, SirBinOp::Range) {
                 return Err("a range");
             }
-            validate_expr(left, known, structs)?;
+            validate_expr(left, known, structs, signatures)?;
             validate_expr(right, known, structs)
         }
         SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs),
@@ -196,11 +213,31 @@ fn validate_expr(
                 if args.len() != 1 {
                     return Err("a multi-argument print");
                 }
-            } else if !known.contains(callee.as_str()) && !is_supported_builtin(callee) {
+                validate_expr(&args[0], known, structs, signatures)?;
+                return Ok(());
+            }
+            let builtin = is_supported_builtin(callee);
+            if !builtin && !known.contains(callee.as_str()) {
                 return Err("a builtin call");
             }
-            for arg in args {
-                validate_expr(arg, known, structs)?;
+            let param_types = signatures.get(callee.as_str()).cloned().unwrap_or_default();
+            for (index, arg) in args.iter().enumerate() {
+                // `&x` / `*x` around an array argument is the lowerer's borrow
+                // marker for a by-reference parameter. It is transparent here: a
+                // Blood `Vec` is a handle and its borrow is written `mut`.
+                let borrowed = match arg {
+                    SirExpr::AddressOf(inner) | SirExpr::Deref(inner) => Some(inner.as_ref()),
+                    _ => None,
+                };
+                let array_slot = (builtin && index == 0)
+                    || param_types.get(index).is_some_and(|typ| is_array_type(typ));
+                match borrowed {
+                    Some(inner) if array_slot => {
+                        validate_expr(inner, known, structs, signatures)?
+                    }
+                    Some(_) => return Err("a reference"),
+                    None => validate_expr(arg, known, structs, signatures)?,
+                }
             }
             Ok(())
         }
@@ -211,8 +248,8 @@ fn validate_expr(
             then_expr,
             else_expr,
         } => {
-            validate_expr(condition, known, structs)?;
-            validate_expr(then_expr, known, structs)?;
+            validate_expr(condition, known, structs, signatures)?;
+            validate_expr(then_expr, known, structs, signatures)?;
             match else_expr {
                 Some(else_expr) => validate_expr(else_expr, known, structs),
                 None => Ok(()),
@@ -221,12 +258,12 @@ fn validate_expr(
         SirExpr::Block(..) => Err("a block expression"),
         SirExpr::Array(items) => {
             for item in items {
-                validate_expr(item, known, structs)?;
+                validate_expr(item, known, structs, signatures)?;
             }
             Ok(())
         }
         SirExpr::Index { array, index } => {
-            validate_expr(array, known, structs)?;
+            validate_expr(array, known, structs, signatures)?;
             validate_expr(index, known, structs)
         }
         SirExpr::IndexAssign {
@@ -234,8 +271,8 @@ fn validate_expr(
             index,
             value,
         } => {
-            validate_expr(array, known, structs)?;
-            validate_expr(index, known, structs)?;
+            validate_expr(array, known, structs, signatures)?;
+            validate_expr(index, known, structs, signatures)?;
             validate_expr(value, known, structs)
         }
         SirExpr::StringSlice { .. } => Err("a string slice"),
@@ -244,7 +281,7 @@ fn validate_expr(
                 return Err("a tuple");
             }
             for item in items {
-                validate_expr(item, known, structs)?;
+                validate_expr(item, known, structs, signatures)?;
             }
             Ok(())
         }
@@ -259,13 +296,13 @@ fn validate_expr(
                 return Err("a struct");
             }
             for (_, value) in fields {
-                validate_expr(value, known, structs)?;
+                validate_expr(value, known, structs, signatures)?;
             }
             Ok(())
         }
         SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs),
         SirExpr::FieldAssign { object, value, .. } => {
-            validate_expr(object, known, structs)?;
+            validate_expr(object, known, structs, signatures)?;
             validate_expr(value, known, structs)
         }
     }
@@ -284,6 +321,8 @@ pub struct BloodBackend {
     printing: HashSet<String>,
     /// Struct names the program declares, so a type name maps to itself.
     structs: HashSet<String>,
+    /// Per function, the parameters an array is mutated through.
+    mut_params: HashMap<String, HashSet<usize>>,
 }
 
 impl BloodBackend {
@@ -295,6 +334,7 @@ impl BloodBackend {
             local_types: HashMap::new(),
             printing: HashSet::new(),
             structs: HashSet::new(),
+            mut_params: HashMap::new(),
         }
     }
 
@@ -312,6 +352,7 @@ impl BloodBackend {
             .collect();
         self.printing = printing_functions(program);
         self.structs = program.structs.iter().map(|s| s.name.clone()).collect();
+        self.mut_params = mutated_params(program);
 
         self.output.push_str("namespace nova\n\n");
         self.output.push_str(PRELUDE);
@@ -362,7 +403,20 @@ impl BloodBackend {
         let params: Vec<String> = func
             .params
             .iter()
-            .map(|param| format!("{}: {}", param.name, self.blood_type(&param.typ)))
+            .enumerate()
+            .map(|(index, param)| {
+                let writes = is_array_type(&param.typ)
+                    && self
+                        .mut_params
+                        .get(&func.name)
+                        .is_some_and(|set| set.contains(&index));
+                format!(
+                    "{}{}: {}",
+                    if writes { "mut " } else { "" },
+                    param.name,
+                    self.blood_type(&param.typ)
+                )
+            })
             .collect();
         let ret = func
             .return_type
@@ -562,6 +616,9 @@ impl BloodBackend {
                 _ => "()".to_string(),
             },
             SirExpr::Var(name) => name.clone(),
+            // The lowerer's borrow markers around an array argument: a `Vec` is a
+            // handle, so the value is the same expression.
+            SirExpr::AddressOf(inner) | SirExpr::Deref(inner) => self.expr(inner),
             SirExpr::BinOp { left, op, right } => format!(
                 "({} {} {})",
                 self.expr(left),
@@ -695,7 +752,23 @@ impl BloodBackend {
                 return format!("{}.len().to_i64()", self.expr(array));
             }
         }
-        let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
+        let values: Vec<String> = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                let value = self.expr(arg);
+                // Blood makes the borrow explicit at the call site too.
+                if self
+                    .mut_params
+                    .get(callee)
+                    .is_some_and(|set| set.contains(&index))
+                {
+                    format!("mut {}", value)
+                } else {
+                    value
+                }
+            })
+            .collect();
         let call = format!("{}({})", safe_identifier(callee), values.join(", "));
         // `?` only on a call to a function that declares the effect pair.
         if self.printing.contains(callee) {
@@ -866,6 +939,218 @@ fn binary_op(op: &SirBinOp) -> &'static str {
         SirBinOp::Or => "||",
         // `validate` refuses a range; this is unreachable.
         SirBinOp::Range => "..",
+    }
+}
+
+/// Which parameters of each function an array is mutated through.
+///
+/// Blood makes the borrow explicit in both directions: a parameter a function
+/// writes through must be declared `mut v: Vec<i64>` **and** the call site must
+/// pass `mut x`, while a parameter that is only read must be neither
+/// (`convention_mismatch`). So the emitter has to know the answer per function
+/// and per parameter, and the answer includes a parameter that is only handed
+/// on to a function that mutates it.
+fn mutated_params(program: &SirProgram) -> HashMap<String, HashSet<usize>> {
+    let mut mutated: HashMap<String, HashSet<usize>> = program
+        .functions
+        .iter()
+        .map(|f| (f.name.clone(), HashSet::new()))
+        .collect();
+
+    loop {
+        let mut changed = false;
+        for function in &program.functions {
+            let params: Vec<&str> = function.params.iter().map(|p| p.name.as_str()).collect();
+            let mut found: HashSet<usize> = HashSet::new();
+            collect_mutated(&function.body, &params, &mutated, &mut found);
+            let entry = mutated.entry(function.name.clone()).or_default();
+            for index in found {
+                if entry.insert(index) {
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    mutated
+}
+
+/// The parameter an expression names, through the `&`/`*` markers the lowerer
+/// wraps around an array argument.
+fn param_index(expr: &SirExpr, params: &[&str]) -> Option<usize> {
+    match expr {
+        SirExpr::Typed { expr, .. }
+        | SirExpr::AddressOf(expr)
+        | SirExpr::Deref(expr) => param_index(expr, params),
+        SirExpr::Var(name) => params.iter().position(|param| param == name),
+        _ => None,
+    }
+}
+
+fn collect_mutated(
+    stmts: &[SirStatement],
+    params: &[&str],
+    known: &HashMap<String, HashSet<usize>>,
+    out: &mut HashSet<usize>,
+) {
+    for stmt in stmts {
+        match stmt.peel() {
+            SirStatement::Let { value, .. } => collect_mutated_expr(value, params, known, out),
+            SirStatement::Expr(expr) => collect_mutated_expr(expr, params, known, out),
+            SirStatement::Return(Some(expr)) => collect_mutated_expr(expr, params, known, out),
+            SirStatement::Return(None) => {}
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                collect_mutated_expr(condition, params, known, out);
+                collect_mutated(then_block, params, known, out);
+                if let Some(else_block) = else_block {
+                    collect_mutated(else_block, params, known, out);
+                }
+            }
+            SirStatement::While { condition, body } => {
+                collect_mutated_expr(condition, params, known, out);
+                collect_mutated(body, params, known, out);
+            }
+            SirStatement::For { iterable, body, .. } => {
+                collect_mutated_expr(iterable, params, known, out);
+                collect_mutated(body, params, known, out);
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                collect_mutated_expr(scrutinee, params, known, out);
+                for (constant, body) in cases {
+                    collect_mutated_expr(constant, params, known, out);
+                    collect_mutated(body, params, known, out);
+                }
+                if let Some(default) = default {
+                    collect_mutated(default, params, known, out);
+                }
+            }
+            SirStatement::Block(body) => collect_mutated(body, params, known, out),
+            SirStatement::Break | SirStatement::Continue => {}
+            SirStatement::Spanned(inner, _) => {
+                collect_mutated(std::slice::from_ref(inner.as_ref()), params, known, out)
+            }
+        }
+    }
+}
+
+fn collect_mutated_expr(
+    expr: &SirExpr,
+    params: &[&str],
+    known: &HashMap<String, HashSet<usize>>,
+    out: &mut HashSet<usize>,
+) {
+    match expr {
+        // Writing through an index mutates the array it indexes.
+        SirExpr::IndexAssign {
+            array,
+            index,
+            value,
+        } => {
+            if let Some(slot) = param_index(array, params) {
+                out.insert(slot);
+            }
+            collect_mutated_expr(array, params, known, out);
+            collect_mutated_expr(index, params, known, out);
+            collect_mutated_expr(value, params, known, out);
+        }
+        SirExpr::Call { callee, args } => {
+            if matches!(
+                callee.as_str(),
+                "nova_array_push" | "nova_array_pop" | "nova_array_set"
+            ) {
+                if let Some(array) = args.first() {
+                    if let Some(slot) = param_index(array, params) {
+                        out.insert(slot);
+                    }
+                }
+            }
+            // Passing a parameter on to a function that mutates it mutates it here too.
+            if let Some(written) = known.get(callee.as_str()) {
+                for (index, arg) in args.iter().enumerate() {
+                    if written.contains(&index) {
+                        if let Some(slot) = param_index(arg, params) {
+                            out.insert(slot);
+                        }
+                    }
+                }
+            }
+            for arg in args {
+                collect_mutated_expr(arg, params, known, out);
+            }
+        }
+        SirExpr::BinOp { left, right, .. } => {
+            collect_mutated_expr(left, params, known, out);
+            collect_mutated_expr(right, params, known, out);
+        }
+        SirExpr::UnaryOp { operand, .. } => collect_mutated_expr(operand, params, known, out),
+        SirExpr::Typed { expr, .. }
+        | SirExpr::Cast { value: expr, .. }
+        | SirExpr::AddressOf(expr)
+        | SirExpr::Deref(expr)
+        | SirExpr::Assign { value: expr, .. } => collect_mutated_expr(expr, params, known, out),
+        SirExpr::If {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            collect_mutated_expr(condition, params, known, out);
+            collect_mutated_expr(then_expr, params, known, out);
+            if let Some(else_expr) = else_expr {
+                collect_mutated_expr(else_expr, params, known, out);
+            }
+        }
+        SirExpr::Block(stmts, tail) => {
+            collect_mutated(stmts, params, known, out);
+            if let Some(tail) = tail {
+                collect_mutated_expr(tail, params, known, out);
+            }
+        }
+        SirExpr::Array(items) | SirExpr::Tuple { items, .. } => {
+            for item in items {
+                collect_mutated_expr(item, params, known, out);
+            }
+        }
+        SirExpr::Index { array, index } => {
+            collect_mutated_expr(array, params, known, out);
+            collect_mutated_expr(index, params, known, out);
+        }
+        SirExpr::StringSlice { value, start, end } => {
+            collect_mutated_expr(value, params, known, out);
+            collect_mutated_expr(start, params, known, out);
+            collect_mutated_expr(end, params, known, out);
+        }
+        SirExpr::FieldAssign { object, value, .. } => {
+            collect_mutated_expr(object, params, known, out);
+            collect_mutated_expr(value, params, known, out);
+        }
+        SirExpr::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                collect_mutated_expr(value, params, known, out);
+            }
+        }
+        SirExpr::FieldAccess { object, .. } => collect_mutated_expr(object, params, known, out),
+        SirExpr::Closure { env, .. } => {
+            if let Some(env) = env {
+                collect_mutated_expr(env, params, known, out);
+            }
+        }
+        SirExpr::CallValue { callee, args, .. } => {
+            collect_mutated_expr(callee, params, known, out);
+            for arg in args {
+                collect_mutated_expr(arg, params, known, out);
+            }
+        }
+        SirExpr::Literal(_) | SirExpr::Var(_) | SirExpr::EnvAccess { .. } | SirExpr::SizeOf(_) => {}
     }
 }
 
@@ -1294,20 +1579,83 @@ mod tests {
 
         // An array is supported as a local; as a parameter it is a borrow
         // convention Blood makes explicit, which is its own batch.
-        // `validate` looks only at what is reachable from the entry point, so the
-        // array parameter has to be on `main` itself for this to be looked at.
-        let array_param = program(vec![SirFunction {
-            name: "main".to_string(),
-            params: vec![SirParam {
-                name: "xs".to_string(),
-                typ: "int[]".to_string(),
-            }],
-            return_type: Some("int".to_string()),
-            body: vec![],
-            span: Span::default(),
-            env_type: None,
-        }]);
-        assert_eq!(validate(&array_param), Err("a parameter of this type"));
+        // An array parameter is accepted now; a closure is still refused.
+        let closure = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::Expr(SirExpr::Closure {
+                name: "lifted".to_string(),
+                env: None,
+            })],
+        )]);
+        assert_eq!(validate(&closure), Err("a closure"));
+    }
+
+    #[test]
+    fn a_mutated_array_parameter_is_declared_and_passed_mut() {
+        // fn bump(mut xs: Vec<i64>) { xs[0] = 1 }
+        // fn read(xs: Vec<i64>) -> i64 { xs.len() }
+        // fn main() { let a = [1]; bump(a); read(a) }
+        let source = program(vec![
+            SirFunction {
+                name: "bump".to_string(),
+                params: vec![SirParam {
+                    name: "xs".to_string(),
+                    typ: "int[]".to_string(),
+                }],
+                return_type: Some("void".to_string()),
+                body: vec![SirStatement::Expr(SirExpr::IndexAssign {
+                    array: Box::new(SirExpr::Var("xs".to_string())),
+                    index: Box::new(SirExpr::Literal(SirLiteral::Int(0))),
+                    value: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+                })],
+                span: Span::default(),
+                env_type: None,
+            },
+            SirFunction {
+                name: "read".to_string(),
+                params: vec![SirParam {
+                    name: "xs".to_string(),
+                    typ: "int[]".to_string(),
+                }],
+                return_type: Some("int".to_string()),
+                body: vec![SirStatement::Return(Some(SirExpr::Call {
+                    callee: "nova_array_len".to_string(),
+                    args: vec![SirExpr::Var("xs".to_string())],
+                }))],
+                span: Span::default(),
+                env_type: None,
+            },
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Let {
+                        name: "a".to_string(),
+                        typ: None,
+                        value: SirExpr::Array(vec![SirExpr::Literal(SirLiteral::Int(1))]),
+                    },
+                    SirStatement::Expr(SirExpr::Call {
+                        callee: "bump".to_string(),
+                        args: vec![SirExpr::AddressOf(Box::new(SirExpr::Var("a".to_string())))],
+                    }),
+                    SirStatement::Expr(SirExpr::Call {
+                        callee: "read".to_string(),
+                        args: vec![SirExpr::Var("a".to_string())],
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+
+        assert_eq!(validate(&source), Ok(()));
+        let code = BloodBackend::new().generate(&source);
+        // Blood makes the borrow explicit in the signature and at the call site.
+        assert!(code.contains("fn bump(mut xs: Vec<i64>) {"), "{code}");
+        assert!(code.contains("fn read(xs: Vec<i64>) -> i64 {"), "{code}");
+        assert!(code.contains("bump(mut a)"), "{code}");
+        assert!(code.contains("read(a)"), "{code}");
+        assert!(code.contains("xs[0] = 1"), "{code}");
     }
 
     #[test]

@@ -100,7 +100,9 @@ and string-slicing refusals are the same kind of statement: a limit that is name
 **Blood refuses.** The Blood backend was written against Blood v0.0.26 (2026-12-28), which is
 pre-alpha with no backward-compatibility promise, and its workflow pins the archive by SHA-256.
 The subset it accepts is ints, bools, strings, `print`, arithmetic, `if`, `while`, functions,
-recursion, structs and tuples, `for` over a range, `match`, and `int` arrays as locals.
+recursion, structs and tuples, `for` over a range, `match`, and `int` arrays — as locals and as
+parameters. A parameter a function writes through is declared `mut v: Vec<i64>` and passed
+`mut x`, because Blood makes that borrow explicit at both ends.
 Everything else is refused by name.
 
 | Construct | Message |
@@ -117,12 +119,12 @@ Everything else is refused by name.
 | a tuple whose struct was not declared | *a tuple* |
 | `sizeof` | *sizeof* |
 | a cast | *a cast* |
-| a reference (`&x`, `*x`) | *a reference* |
+| a reference (`&x`, `*x`) outside an array argument, where it is the lowerer's borrow marker | *a reference* |
 | a struct whose name was not declared | *a struct* |
 | a block expression | *a block expression* |
 | a `print` with more than one argument | *a multi-argument print* |
 | a standard-library call other than `array_push` / `array_len` | *a builtin call* |
-| a parameter of a type outside int, bool, string, void and a struct — an array parameter included | *a parameter of this type* |
+| a parameter of a type outside int, bool, string, void, a struct and an `int` array | *a parameter of this type* |
 | a return type outside int, bool, string, void and a struct | *a return type outside int, bool, string, void and a struct* |
 | a `main` returning anything but `int` or nothing | *a main that returns something other than int* |
 

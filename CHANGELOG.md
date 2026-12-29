@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend, B3b: `int` array parameters.** Blood makes the borrow explicit at both
+  ends — a parameter a function writes through is `fn bump(mut xs: Vec<i64>)` and the call
+  is `bump(mut a)`, one that only reads it is neither. `mutated_params` answers which, over
+  the call graph, and the lowerer's `&`/`*` markers around an array argument are
+  transparent. `examples/array_ops.nova` is now emitted and checked instead of held.
 - **Blood backend, B3: structs, tuples, `for` over a range, `match` and `int` arrays as
   locals.** An array is a `Vec<i64>` and has no literal form, so `[1, 2]` emits a one-line
   block expression; `array_push`/`array_len` lower to `.push()` and `.len().to_i64()`; an
