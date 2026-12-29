@@ -48,9 +48,13 @@ notation below 1e-4 and at 1e6 and above, and trailing zeros stripped — on top
 `std.text.fmt_f64_sci` and `std.text.push_f64_trimmed`. `tests/parity/floats.nova` compares
 it against the C reference.
 
-**Closures stay refused.** Blood's stored closure (`fn(T) -> R`) cannot capture, and a NOVA
-closure captures by value through a generated environment struct — there is no counterpart
-to emit, so `validate` says so rather than guessing.
+**Closures stay refused, and this is what was measured before saying so.** Blood stores a
+function value only as a `fn(T) -> R` function pointer that captures nothing; a field typed
+`(Env0, i64) -> i64` is refused (`unsupported closure`), while `fn(Env0, i64) -> i64` is
+accepted and callable through a local binding. A closure could therefore be a struct
+holding its environment and such a pointer — but NOVA's closure type `fn(int) -> int` is
+shared by closures with different environment types, and Blood has no way to name that
+union (no `dyn`). So there is no type to emit, and `validate` says so rather than guessing.
 
 **An array parameter is a borrow Blood makes explicit at both ends.** A function that
 writes through one is `fn bump(mut xs: Vec<i64>)` and the call is `bump(mut a)`; one that

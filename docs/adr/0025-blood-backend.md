@@ -61,7 +61,7 @@ Each of these was measured with `blood check` before it was emitted:
 | `a[i]` | an index is a `u64`, so `.to_u64()` |
 | array parameter | `mut v: Vec<i64>` when written through, and `mut x` at the call site |
 | `static x: int` | refused — a top-level `let` is a `const` |
-| closure | refused — a stored `fn(T) -> R` cannot capture |
+| closure | refused — a stored `fn(T) -> R` cannot capture; a struct of environment + `fn(Env, T) -> R` type-checks, but NOVA's `fn(int) -> int` unifies closures with different environments and Blood has no `dyn` to name that union |
 
 ## Consequences
 
