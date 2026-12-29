@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **`tools/stdlib-tests-check.py`** measures how many stdlib functions the value tests call:
+  **248 of 249**. Two documents stated it differently — the test file's docstring said 189,
+  `DEV_PLAN.md` said "about 110 of 249" — and neither was measured. `io.write` had no direct
+  call at all and now does; the one function left, `log_message`, is reached through
+  `debug`/`info`/`warn`/`error`.
 - **Blood backend: `static` globals as a stateful service.** Blood has no mutable
   top-level value and a `const` cannot hold interior mutability, so a global becomes
   `service __NovaGlobals` with a `get_<name>`/`set_<name>` pair per global and a

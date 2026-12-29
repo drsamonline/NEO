@@ -5,7 +5,7 @@
   },
   "loc": {
     "compiler_src": 15343,
-    "workspace": 37122
+    "workspace": 37126
   },
   "adrs": 25,
   "gates": [
@@ -23,6 +23,7 @@
     "no-network",
     "stale-claim",
     "stdlib",
+    "stdlib-tests",
     "type-name",
     "workspace-dep"
   ],

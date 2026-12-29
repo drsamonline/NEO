@@ -359,7 +359,7 @@ condition is a stage that cannot be declared finished. These are checkable:
 | Clause | Checked by | State |
 |---|---|---|
 | Every stdlib function either runs or is listed with a reason | `tools/stdlib-check.py` | ✅ 249 of 249 run, 0 listed |
-| Every stdlib function that runs has a test asserting its value | `compiler/tests/stdlib.rs` | 🟡 about 110 of 249 |
+| Every stdlib function that runs has a test asserting its value | `compiler/tests/stdlib.rs`, `tools/stdlib-tests-check.py` | 🟡 248 of 249 are called by a test program (a lower bound — a function reached only through another is not counted); the one left is `log_message`, reached through `debug`/`info`/`warn`/`error` |
 | A language chapter exists only where every claim in it is checkable | review against `grammar/grammar.ebnf` and a passing test | ✅ 25 of 25 written |
 | The debugger ships, or is dropped in writing | this file | ✅ ships (`nova-dbg`) |
 

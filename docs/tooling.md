@@ -23,6 +23,7 @@ Each is runnable locally with no toolchain, which is why they are Python.
 | `tools/architecture-check.py` | `ARCHITECTURE.md`'s line counts drift from the source, or a `Location` it names does not resolve | A count typed into prose is wrong within a week; `--fix` rewrites it |
 | `tools/module-check.py` | a module is declared and never used, or a file exists that nothing references | Two empty modules survived for months behind `pub mod` lines |
 | `tools/stdlib-check.py` | the README's function table disagrees with the source, a function calls a builtin the compiler lacks, or two modules declare one name | The library's own claims, checked against the library |
+| `tools/stdlib-tests-check.py` | how many stdlib functions the value tests call — two documents said 189 and "about 110" of 249, neither measured | A number typed twice drifts; this measures the string literals in `compiler/tests/stdlib.rs` (a lower bound) |
 | `tools/manifest-check.py` | `MANIFEST.json` no longer describes the files it records | Provenance nobody checks drifts into a claim nobody can trust |
 | `tools/workspace-dep-check.py` | `[workspace.dependencies]` names a crate no member opts into | `nova-runtime` sat there reading as "NOVA has a Rust runtime" while nothing used it |
 | `tools/backend-limits-check.py` | a backend refuses a construct that `COMPATIBILITY.md` does not list | A refusal a user cannot look up is one they meet as a surprise; the only list was a source comment |
