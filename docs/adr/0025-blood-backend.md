@@ -60,7 +60,7 @@ Each of these was measured with `blood check` before it was emitted:
 | `[1, 2]` | no literal form: a block expression over `Vec.new<i64>()` and `.push()` |
 | `a[i]` | an index is a `u64`, so `.to_u64()` |
 | array parameter | `mut v: Vec<i64>` when written through, and `mut x` at the call site |
-| `static x: int` | refused — a top-level `let` is a `const` |
+| `static x: int` | a stateful service: `service __NovaGlobals` + `layer` holding one `Shared<Mutex<i64>>` per global, `needs { __NovaGlobals }` on every function that touches one, `provide` in `main` |
 | closure | refused — a stored `fn(T) -> R` cannot capture; a struct of environment + `fn(Env, T) -> R` type-checks, but NOVA's `fn(int) -> int` unifies closures with different environments and Blood has no `dyn` to name that union |
 
 ## Consequences
