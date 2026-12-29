@@ -82,3 +82,71 @@ jobs:
             exit 1
           fi
           exit "$fail"
+
+      # `blood check` says the source type-checks. This step asks what the C
+      # reference asks of every other backend: does the program print the same
+      # thing and exit the same way? `blood build` needs Clang 16+, which the
+      # runner has.
+      - name: Every program the Blood backend accepts prints what the C reference prints
+        run: |
+          set -uo pipefail
+          nova=./target/debug/nova-compiler
+          work="$(mktemp -d)"
+          fail=0
+          compared=0
+
+          while IFS= read -r program; do
+            name="$(basename "$program" .nova)"
+            dir="$work/$name"
+            mkdir -p "$dir/nova"
+
+            # A program the backend refuses is the previous step's business.
+            if ! "$nova" emit "$program" --target blood -o "$dir/nova/main.blood" 2>/dev/null; then
+              continue
+            fi
+            printf 'Package {\n    name: "nova"\n    version: "0.1.0"\n    entry: "nova.main"\n}\n' > "$dir/package.blood"
+
+            if ! "$nova" emit "$program" -o "$dir/$name.c" 2>"$dir/c.log"; then
+              echo "::error file=$program::C emit failed"
+              cat "$dir/c.log"
+              fail=1
+              continue
+            fi
+            if ! cc -std=c99 "$dir/$name.c" "$dir/nova_runtime.c" -o "$dir/$name-c" -lm; then
+              echo "::error file=$program::the C reference did not compile"
+              fail=1
+              continue
+            fi
+            "$dir/$name-c" > "$dir/expected.txt" 2>/dev/null
+            expected_status=$?
+
+            if ! (cd "$dir" && blood build -o "$dir/$name-blood"); then
+              echo "::error file=$program::blood build failed"
+              fail=1
+              continue
+            fi
+            "$dir/$name-blood" > "$dir/actual.txt" 2>/dev/null
+            actual_status=$?
+
+            if ! diff -u "$dir/expected.txt" "$dir/actual.txt" > "$dir/diff.txt"; then
+              echo "::error file=$program::stdout differs from the C reference"
+              head -20 "$dir/diff.txt"
+              fail=1
+              continue
+            fi
+            if [ "$expected_status" -ne "$actual_status" ]; then
+              echo "::error file=$program::exit status $actual_status, C reference $expected_status"
+              fail=1
+              continue
+            fi
+
+            compared=$((compared + 1))
+            echo "same   $program"
+          done < <(find examples -name '*.nova' | sort)
+
+          echo "compared $compared program(s) against the C reference"
+          if [ "$compared" -eq 0 ]; then
+            echo "::error::nothing was compared — the Blood backend built no program"
+            exit 1
+          fi
+          exit "$fail"
