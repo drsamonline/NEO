@@ -61,7 +61,15 @@ function value only as a `fn(T) -> R` function pointer that captures nothing; a 
 accepted and callable through a local binding. A closure could therefore be a struct
 holding its environment and such a pointer — but NOVA's closure type `fn(int) -> int` is
 shared by closures with different environment types, and Blood has no way to name that
-union (no `dyn`). So there is no type to emit, and `validate` says so rather than guessing.
+union (no `dyn`).
+
+One enum per signature was tried, emitted, and reverted: an enum variant carries the
+environment struct and the code pointer, and a call is a `match` over the variants. Three
+Blood refusals stopped it — an environment constructor returning the struct moves out of
+its read parameters (`moved_read_param`); a lifted closure that declares `needs { ... }`
+cannot be stored as a code pointer (`second_class_closure`, which asks for a closure
+literal wrapper instead); and one lifted closure returned `()` where its signature says
+`i64`. Closures stay refused by name until each has an answer.
 
 **An array parameter is a borrow Blood makes explicit at both ends.** A function that
 writes through one is `fn bump(mut xs: Vec<i64>)` and the call is `bump(mut a)`; one that
