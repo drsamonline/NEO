@@ -1,0 +1,39 @@
+# Blood backend
+
+Emits one `.blood` file from SIR: a Blood package source for
+[`anomalyco/blood`](https://github.com/anomalyco/blood), the systems language from
+Anomaly (the OpenCode company). Written against **Blood v0.0.26** (2026-12-28).
+
+Blood is pre-alpha: no backward compatibility before 1.0, and breaking changes between
+patch releases. `.github/workflows/blood.yml` pins the release archive by SHA-256, and
+`blood check` runs over the emitted file for every program in `examples/` that the
+backend accepts. A Blood release that changes the syntax is a commit to this crate.
+
+```bash
+nova-compiler emit examples/fibonacci.nova --target blood > main.blood
+```
+
+**The subset is B1 and nothing more:** `int`, `bool` and `string` values, `print`,
+arithmetic, `if`, `while`, functions and recursion. Everything else is refused by
+`validate`, by name, and the list is in `COMPATIBILITY.md`.
+
+Two Blood facts shape the emitter:
+
+- **Effects are checked at the call site.** `print` is `std.sys.Stdio.write_out`, which
+  is `needs { std.sys.Stdio } fails { std.sys.IoError }`. A function that can reach
+  `print` — directly or through a call — carries the same pair, and a call to such a
+  function is written with `?`. A function that cannot reach `print` carries neither.
+- **An integer literal has no type of its own.** `let x = 0` is refused
+  (`untyped_literal`), so every binding is emitted with its type: `let x: i64 = 0`.
+
+`main` returns `()` or a `u8` exit status in Blood, so NOVA's `main` becomes
+`__nova_main` and a generated `pub fn main() -> u8` calls it and converts with
+`.to_u8()`.
+
+## Checking the output without a Blood toolchain
+
+`blood check` is the acceptance check and needs no C compiler:
+
+```bash
+blood check        # typecheck and ownership, in the emitted package directory
+```

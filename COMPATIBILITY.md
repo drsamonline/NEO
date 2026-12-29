@@ -2,7 +2,7 @@
 
 What a NOVA program can rely on, and what changes without warning.
 
-## The four targets
+## The five targets
 
 | Target | Status | Built and run by the CLI? |
 |---|---|---|
@@ -10,6 +10,7 @@ What a NOVA program can rely on, and what changes without warning.
 | `js` | exercised subset | no — take the output to Node |
 | `rust` | exercised subset | no — take the output to `rustc` |
 | `wasm` | narrower subset | no — take the `.wat` to `wat2wasm` |
+| `blood` | smallest subset (B1) | no — take the package to the `blood` compiler |
 
 "Exercised subset" is a precise claim, not a vague one: it means the features that
 `examples/**/*.nova` and `tests/parity/**/*.nova` actually run, checked on every
@@ -49,7 +50,7 @@ sits above the newest release.
 
 ## What each backend refuses
 
-NOVA has four backends and they are not equally capable. **A backend that cannot express something
+NOVA has five backends and they are not equally capable. **A backend that cannot express something
 refuses it**, with a message naming the construct — never by lowering it to a placeholder that
 compiles and misbehaves. This table is the list of those refusals, and
 `tools/backend-limits-check.py` fails if a backend gains one that is not here.
@@ -60,6 +61,7 @@ compiles and misbehaves. This table is the list of those refusals, and
 | **JavaScript** | nothing at `validate` time; `sizeof` is reported as `0`, which is correct only because the JavaScript `nova_env_new` ignores its size argument |
 | **Rust** | nothing at `validate` time; the same `sizeof` arm exists and is unreachable, since this backend has no `nova_env_new` |
 | **WebAssembly** | the six constructs below |
+| **Blood** | everything outside the B1 subset: `int`, `bool` and `string` values, `print`, arithmetic, `if`, `while`, functions and recursion |
 
 **WebAssembly refuses.** Three constructs have left this list, each when the thing that made it untestable was fixed first: `print` of a `float` (a `print_f64` host import that formats with `printf("%g")`), a struct with a `float` field (a slot carries its width, and an `f64` takes eight bytes on an eight-byte boundary), and a closure taking or returning a `float` (the table's types are keyed by signature shape).
 
@@ -94,6 +96,35 @@ in this backend's linear memory, so an `f64` field would need a different layout
 offsets, and the host bridge all change. Nothing in `examples/`, `tests/parity/` or the standard
 library uses one, so it is refused rather than built for a construct nothing asks for. The closures
 and string-slicing refusals are the same kind of statement: a limit that is named, not a bug.
+
+**Blood refuses.** The Blood backend is the smallest of the five and says so: it was written against
+Blood v0.0.26 (2026-12-28), which is pre-alpha with no backward-compatibility promise, and its
+workflow pins the archive by SHA-256. Everything outside the subset below is refused by name.
+
+| Construct | Message |
+|---|---|
+| a struct | *a struct* |
+| a global variable | *a global variable* |
+| a closure | *a closure* |
+| a `for` loop | *a for loop* |
+| a `match` statement | *a match statement* |
+| `break` / `continue` | *break* / *continue* |
+| a `float` | *a float* |
+| a `char` literal | *a char literal* |
+| a unit literal | *a unit literal* |
+| a range | *a range* |
+| an array, its index, or an index assignment | *an array* |
+| a string slice | *a string slice* |
+| a tuple | *a tuple* |
+| `sizeof` | *sizeof* |
+| a cast | *a cast* |
+| a reference (`&x`, `*x`) | *a reference* |
+| a block expression | *a block expression* |
+| a `print` with more than one argument | *a multi-argument print* |
+| a standard-library call | *a builtin call* |
+| a parameter of a type outside int, bool, string and void | *a parameter of this type* |
+| a return type outside int, bool, string and void | *a return type other than int, bool, string or void* |
+| a `main` returning anything but `int` or nothing | *a main that returns something other than int* |
 
 ## Installable from a release, not from a package manager
 

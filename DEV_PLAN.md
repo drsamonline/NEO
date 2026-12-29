@@ -36,7 +36,7 @@ the code and a CI run, and the run is named where it matters.
 | C runtime shim | ✅ `compiler/src/runtime.rs`, embedded in the binary | runtime + end-to-end tests |
 | CLI | ✅ `emit` / `build` / `run` / `doctor` / `test --parity` | end-to-end tests |
 | JS / Rust / WASM backends | ⚠️ exercised subset; C is the reference | `tests/parity/` in CI |
-| Blood backend (new, Stage 8) | ⬜ plan only — no crate yet | this file, Stage 8 |
+| Blood backend (new, Stage 8) | 🟡 B1: `backends/blood` emits a subset, `validate` refuses the rest by name, `blood check` in `blood.yml` | `blood.yml`, backend unit tests |
 | Runtime crate | ✅ compiles and tests; **not linked to generated C** | 33 runtime tests |
 | Standard library | ⚠️ 4 modules, **211 of 249 functions usable** — the other 38 call a builtin the compiler does not implement; `core`, `io` and `math` compile, and **`math`'s float-array functions return wrong answers** (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |

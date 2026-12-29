@@ -1,0 +1,84 @@
+name: Blood backend
+
+# The Blood backend emits a package for the Blood compiler (anomalyco/blood,
+# v0.0.26, MIT, pre-alpha). Blood is a moving target — no backward compatibility
+# before 1.0 — so the release archive is pinned here by version and SHA-256, and
+# a version bump is its own commit.
+#
+# `blood check` is the acceptance check: it type-checks and ownership-checks the
+# emitted source without needing Clang. A program the backend refuses by name is
+# counted as *held*, not as a pass: a refusal is a documented limit, not a result.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blood-check:
+    name: Emitted Blood type-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # was @v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec   # was @stable
+
+      - run: cargo build -p nova-compiler
+
+      - name: Install Blood 0.0.26
+        run: |
+          set -euo pipefail
+          url="https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz"
+          curl -fsSL "$url" -o blood.tar.gz
+          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  blood.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.blood"
+          tar -xzf blood.tar.gz -C "$HOME/.blood"
+          chmod -R go-w "$HOME/.blood"
+          echo "$HOME/.blood" >> "$GITHUB_PATH"
+          "$HOME/.blood/blood" --version
+
+      - name: Every program the Blood backend accepts type-checks
+        run: |
+          set -uo pipefail
+          nova=./target/debug/nova-compiler
+          work="$(mktemp -d)"
+          fail=0
+          checked=0
+          held=0
+
+          while IFS= read -r program; do
+            name="$(basename "$program" .nova)"
+            dir="$work/$name"
+            mkdir -p "$dir/nova"
+
+            if ! "$nova" emit "$program" --target blood -o "$dir/nova/main.blood" 2>"$dir/emit.log"; then
+              if grep -q "the blood target does not support" "$dir/emit.log"; then
+                held=$((held + 1))
+                echo "held   $program ($(grep -o 'does not support.*' "$dir/emit.log" | head -1))"
+                continue
+              fi
+              echo "::error file=$program::blood emit failed"
+              cat "$dir/emit.log"
+              fail=1
+              continue
+            fi
+
+            printf 'Package {\n    name: "nova"\n    version: "0.1.0"\n    entry: "nova.main"\n}\n' > "$dir/package.blood"
+
+            if (cd "$dir" && blood check); then
+              checked=$((checked + 1))
+              echo "ok     $program"
+            else
+              echo "::error file=$program::emitted Blood did not type-check"
+              fail=1
+            fi
+          done < <(find examples -name '*.nova' | sort)
+
+          echo "checked $checked program(s), held $held refusal(s)"
+          if [ "$checked" -eq 0 ]; then
+            echo "::error::no program was checked — the emitter accepted nothing"
+            exit 1
+          fi
+          exit "$fail"

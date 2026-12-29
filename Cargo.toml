@@ -8,6 +8,7 @@ members = [
     "backends/javascript",
     "backends/rust",
     "backends/wasm",
+    "backends/blood",
     "integration_tests",
 ]
 # `fuzz/` is its own workspace with its own lockfile: cargo-fuzz needs a nightly

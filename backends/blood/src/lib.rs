@@ -1,0 +1,937 @@
+//! Blood backend for the Nova compiler.
+//!
+//! Lowers SIR to Blood source — `anomalyco/blood`, MIT, v0.0.26 (2026-12-28).
+//! Blood is pre-alpha: no backward compatibility before 1.0, and breaking changes
+//! between patch releases. The version this file was written against is pinned by
+//! archive SHA-256 in `.github/workflows/blood.yml`; a Blood release that changes
+//! the syntax is a commit to this file, not a silent failure.
+//!
+//! The subset is what `validate` accepts and nothing else: `int`, `bool` and
+//! `string` values, `print`, arithmetic, `if`, `while`, functions and recursion.
+//! Everything else is refused by name.
+//!
+//! Two facts about Blood shape the emitter:
+//!
+//! - **Effects are checked at the call site.** `print` is
+//!   `std.sys.Stdio.write_out`, which is `needs { std.sys.Stdio } fails { std.sys.IoError }`.
+//!   A function that can reach `print` — directly or through a call — carries the
+//!   same clauses, and a call to such a function is written with `?`. A function
+//!   that cannot reach `print` carries neither, because a declared effect that is
+//!   never used is a claim the program does not need to make.
+//! - **An integer literal has no type of its own.** `let x = 0` is refused
+//!   (`untyped_literal`), so every binding is emitted with the type its slot
+//!   needs: `let x: i64 = 0`.
+
+#![forbid(unsafe_code)]
+
+use nova_common::sir::{
+    reachable_functions, safe_identifier, SirBinOp, SirExpr, SirFunction, SirLiteral, SirProgram,
+    SirStatement, SirUnOp,
+};
+use std::collections::{HashMap, HashSet};
+
+/// The clauses a function that can reach `print` carries. Blood checks effects at
+/// the call site, so a function calling one has to declare the same pair.
+const EFFECTS: &str = " needs { std.sys.Stdio } fails { std.sys.IoError }";
+
+/// The three `print` helpers. `std.sys.Stdio.write_out` takes `[u8]`, so a string
+/// goes through `std.bytes.of_str` and a number through `std.text.show`.
+/// `bool` goes through `show` because that is what the C reference prints:
+/// `nova_print_bool` writes `true` / `false`, not `1` / `0`.
+const PRELUDE: &str = r#"fn __nova_print_str(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str(text))?
+}
+
+fn __nova_print_int(value: i64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+}
+
+fn __nova_print_bool(value: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+}
+"#;
+
+/// Does the program stay inside the subset this backend can express?
+///
+/// The rule every backend here follows: reject what you cannot express, never
+/// emit a placeholder that compiles and misbehaves. The CLI calls this before
+/// `generate`, so a refusal is a message naming the construct.
+pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
+    // Only what is reachable from the entry point matters: a `use core;` program
+    // imports the whole module, including helpers this backend cannot compile,
+    // and must still run when none of them are called.
+    let Some(reachable) = reachable_functions(program) else {
+        return Ok(());
+    };
+    if !program.structs.is_empty() {
+        return Err("a struct");
+    }
+    if !program.globals.is_empty() {
+        return Err("a global variable");
+    }
+    let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
+    for function in &program.functions {
+        if !reachable.contains(&function.name) {
+            continue;
+        }
+        if function.env_type.is_some() {
+            return Err("a closure");
+        }
+        if let Some(ret) = function.return_type.as_deref() {
+            if !is_supported_scalar(ret) {
+                return Err("a return type other than int, bool, string or void");
+            }
+            if is_entry(&function.name) && !is_void(ret) && !is_int(ret) {
+                return Err("a main that returns something other than int");
+            }
+        }
+        for param in &function.params {
+            if !is_supported_scalar(&param.typ) {
+                return Err("a parameter of this type");
+            }
+        }
+        validate_statements(&function.body, &known)?;
+    }
+    Ok(())
+}
+
+fn validate_statements(stmts: &[SirStatement], known: &HashSet<&str>) -> Result<(), &'static str> {
+    for stmt in stmts {
+        match stmt.peel() {
+            SirStatement::Let { value, .. } => validate_expr(value, known)?,
+            SirStatement::Expr(expr) => validate_expr(expr, known)?,
+            SirStatement::Return(Some(expr)) => validate_expr(expr, known)?,
+            SirStatement::Return(None) => {}
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                validate_expr(condition, known)?;
+                validate_statements(then_block, known)?;
+                if let Some(else_block) = else_block {
+                    validate_statements(else_block, known)?;
+                }
+            }
+            SirStatement::While { condition, body } => {
+                validate_expr(condition, known)?;
+                validate_statements(body, known)?;
+            }
+            SirStatement::Block(body) => validate_statements(body, known)?,
+            SirStatement::For { .. } => return Err("a for loop"),
+            SirStatement::Switch { .. } => return Err("a match statement"),
+            SirStatement::Break => return Err("break"),
+            SirStatement::Continue => return Err("continue"),
+            SirStatement::Spanned(inner, _) => {
+                validate_statements(std::slice::from_ref(inner.as_ref()), known)?
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_expr(expr: &SirExpr, known: &HashSet<&str>) -> Result<(), &'static str> {
+    match expr {
+        SirExpr::Literal(lit) => match lit {
+            SirLiteral::Int(_) | SirLiteral::Bool(_) | SirLiteral::String(_) => Ok(()),
+            SirLiteral::Float(_) => Err("a float"),
+            SirLiteral::Char(_) => Err("a char literal"),
+            SirLiteral::Unit => Err("a unit literal"),
+        },
+        SirExpr::Var(_) => Ok(()),
+        SirExpr::BinOp { left, op, right } => {
+            if matches!(op, SirBinOp::Range) {
+                return Err("a range");
+            }
+            validate_expr(left, known)?;
+            validate_expr(right, known)
+        }
+        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known),
+        SirExpr::Call { callee, args } => {
+            if callee == "print" || callee == "println" {
+                if args.len() != 1 {
+                    return Err("a multi-argument print");
+                }
+            } else if !known.contains(callee.as_str()) {
+                return Err("a builtin call");
+            }
+            for arg in args {
+                validate_expr(arg, known)?;
+            }
+            Ok(())
+        }
+        SirExpr::Assign { value, .. } => validate_expr(value, known),
+        SirExpr::Typed { expr, .. } => validate_expr(expr, known),
+        SirExpr::If {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            validate_expr(condition, known)?;
+            validate_expr(then_expr, known)?;
+            match else_expr {
+                Some(else_expr) => validate_expr(else_expr, known),
+                None => Ok(()),
+            }
+        }
+        SirExpr::Block(..) => Err("a block expression"),
+        SirExpr::Array(_) | SirExpr::Index { .. } | SirExpr::IndexAssign { .. } => Err("an array"),
+        SirExpr::StringSlice { .. } => Err("a string slice"),
+        SirExpr::Tuple { .. } => Err("a tuple"),
+        SirExpr::Closure { .. } | SirExpr::EnvAccess { .. } | SirExpr::CallValue { .. } => {
+            Err("a closure")
+        }
+        SirExpr::SizeOf(_) => Err("sizeof"),
+        SirExpr::Cast { .. } => Err("a cast"),
+        SirExpr::AddressOf(_) | SirExpr::Deref(_) => Err("a reference"),
+        SirExpr::StructLiteral { .. }
+        | SirExpr::FieldAccess { .. }
+        | SirExpr::FieldAssign { .. } => Err("a struct"),
+    }
+}
+
+/// Emits one Blood source file from SIR.
+pub struct BloodBackend {
+    output: String,
+    indent_level: usize,
+    /// Declared return type of every function, so a call's value has a type.
+    return_types: HashMap<String, String>,
+    /// Type of each binding in the function being written. Blood needs the type
+    /// on the binding, and SIR carries it only sometimes.
+    local_types: HashMap<String, String>,
+    /// Functions that can reach `print`, directly or through a call.
+    printing: HashSet<String>,
+}
+
+impl BloodBackend {
+    pub fn new() -> Self {
+        Self {
+            output: String::new(),
+            indent_level: 0,
+            return_types: HashMap::new(),
+            local_types: HashMap::new(),
+            printing: HashSet::new(),
+        }
+    }
+
+    pub fn generate(&mut self, program: &SirProgram) -> String {
+        self.output.clear();
+        self.return_types = program
+            .functions
+            .iter()
+            .map(|f| {
+                (
+                    f.name.clone(),
+                    f.return_type.clone().unwrap_or_else(|| "void".to_string()),
+                )
+            })
+            .collect();
+        self.printing = printing_functions(program);
+
+        self.output.push_str("namespace nova\n\n");
+        self.output.push_str(PRELUDE);
+        self.output.push('\n');
+
+        let reachable = reachable_functions(program);
+        for function in &program.functions {
+            if reachable
+                .as_ref()
+                .is_some_and(|names| !names.contains(&function.name))
+            {
+                continue;
+            }
+            // The entry point is emitted by `generate_entry`, under the name the
+            // wrapper calls and with the return type Blood's `main` allows.
+            if is_entry(&function.name) {
+                continue;
+            }
+            let name = safe_identifier(&function.name);
+            self.generate_function(function, &name);
+            self.output.push('\n');
+        }
+
+        self.generate_entry(program);
+        self.output.clone()
+    }
+
+    fn generate_function(&mut self, func: &SirFunction, emitted: &str) {
+        self.local_types.clear();
+        for param in &func.params {
+            self.local_types.insert(param.name.clone(), param.typ.clone());
+        }
+
+        let params: Vec<String> = func
+            .params
+            .iter()
+            .map(|param| format!("{}: {}", param.name, blood_type(&param.typ)))
+            .collect();
+        let ret = func
+            .return_type
+            .clone()
+            .unwrap_or_else(|| "void".to_string());
+        let signature_return = if is_void(&ret) {
+            String::new()
+        } else {
+            format!(" -> {}", blood_type(&ret))
+        };
+        let effects = if self.printing.contains(&func.name) {
+            EFFECTS
+        } else {
+            ""
+        };
+
+        self.writeln(&format!(
+            "fn {}({}){}{} {{",
+            emitted,
+            params.join(", "),
+            signature_return,
+            effects
+        ));
+        self.indent_level += 1;
+        for stmt in &func.body {
+            self.generate_statement(stmt);
+        }
+        self.indent_level -= 1;
+        self.writeln("}");
+    }
+
+    /// NOVA's `main` becomes `__nova_main`, and a generated `main` calls it.
+    ///
+    /// Blood's `main` returns `()` or a `u8` exit status, so a NOVA `main`
+    /// returning `int` cannot be emitted as Blood's `main` directly. The wrapper
+    /// is the same shape as `blood new`'s own template.
+    fn generate_entry(&mut self, program: &SirProgram) {
+        let Some(entry) = program
+            .functions
+            .iter()
+            .find(|f| is_entry(&f.name))
+        else {
+            return;
+        };
+
+        self.generate_function(entry, "__nova_main");
+        self.output.push('\n');
+
+        let ret = entry
+            .return_type
+            .clone()
+            .unwrap_or_else(|| "void".to_string());
+        let effects = if self.printing.contains(&entry.name) {
+            EFFECTS
+        } else {
+            ""
+        };
+        let call = if self.printing.contains(&entry.name) {
+            "__nova_main()?"
+        } else {
+            "__nova_main()"
+        };
+
+        if is_void(&ret) {
+            self.writeln(&format!("pub fn main(){} {{", effects));
+            self.writeln(&format!("    {}", call));
+        } else {
+            self.writeln(&format!("pub fn main() -> u8{} {{", effects));
+            self.writeln(&format!("    {}.to_u8()", call));
+        }
+        self.writeln("}");
+    }
+
+    fn generate_statement(&mut self, stmt: &SirStatement) {
+        match stmt.peel() {
+            SirStatement::Let { name, typ, value } => {
+                let declared = typ
+                    .clone()
+                    .unwrap_or_else(|| self.infer_type(value));
+                let value_str = self.expr(value);
+                self.local_types.insert(name.clone(), declared.clone());
+                self.writeln(&format!(
+                    "let {}: {} = {}",
+                    name,
+                    blood_type(&declared),
+                    value_str
+                ));
+            }
+            SirStatement::Expr(expr) => {
+                let line = self.expr(expr);
+                self.writeln(&line);
+            }
+            SirStatement::Return(Some(expr)) => {
+                let value = self.expr(expr);
+                self.writeln(&format!("return {}", value));
+            }
+            SirStatement::Return(None) => self.writeln("return"),
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                let cond = self.expr(condition);
+                self.writeln(&format!("if {} {{", cond));
+                self.indent_level += 1;
+                for stmt in then_block {
+                    self.generate_statement(stmt);
+                }
+                self.indent_level -= 1;
+                if let Some(else_block) = else_block {
+                    self.writeln("} else {");
+                    self.indent_level += 1;
+                    for stmt in else_block {
+                        self.generate_statement(stmt);
+                    }
+                    self.indent_level -= 1;
+                }
+                self.writeln("}");
+            }
+            SirStatement::While { condition, body } => {
+                let cond = self.expr(condition);
+                self.writeln(&format!("while {} {{", cond));
+                self.indent_level += 1;
+                for stmt in body {
+                    self.generate_statement(stmt);
+                }
+                self.indent_level -= 1;
+                self.writeln("}");
+            }
+            SirStatement::Block(body) => {
+                self.writeln("{");
+                self.indent_level += 1;
+                for stmt in body {
+                    self.generate_statement(stmt);
+                }
+                self.indent_level -= 1;
+                self.writeln("}");
+            }
+            // `validate` refuses the rest before this runs.
+            _ => {}
+        }
+    }
+
+    fn expr(&self, expr: &SirExpr) -> String {
+        match expr {
+            SirExpr::Literal(lit) => match lit {
+                SirLiteral::Int(n) => n.to_string(),
+                SirLiteral::Bool(b) => b.to_string(),
+                SirLiteral::String(s) => {
+                    format!("\"{}\"", nova_common::escape_string_literal(s))
+                }
+                _ => "()".to_string(),
+            },
+            SirExpr::Var(name) => name.clone(),
+            SirExpr::BinOp { left, op, right } => format!(
+                "({} {} {})",
+                self.expr(left),
+                binary_op(op),
+                self.expr(right)
+            ),
+            SirExpr::UnaryOp { op, operand } => match op {
+                SirUnOp::Neg => format!("(-{})", self.expr(operand)),
+                SirUnOp::Not => format!("(!{})", self.expr(operand)),
+            },
+            SirExpr::Call { callee, args } => self.call(callee, args),
+            SirExpr::Assign { target, value } => format!("{} = {}", target, self.expr(value)),
+            SirExpr::Typed { expr, .. } => self.expr(expr),
+            SirExpr::If {
+                condition,
+                then_expr,
+                else_expr,
+            } => {
+                let cond = self.expr(condition);
+                let then = self.expr(then_expr);
+                match else_expr {
+                    Some(else_expr) => format!(
+                        "if {} {{ {} }} else {{ {} }}",
+                        cond,
+                        then,
+                        self.expr(else_expr)
+                    ),
+                    None => format!("if {} {{ {} }}", cond, then),
+                }
+            }
+            _ => "()".to_string(),
+        }
+    }
+
+    fn call(&self, callee: &str, args: &[SirExpr]) -> String {
+        if callee == "print" || callee == "println" {
+            let Some(arg) = args.first() else {
+                return "()".to_string();
+            };
+            let helper = match self.print_kind(arg) {
+                "string" => "__nova_print_str",
+                "bool" => "__nova_print_bool",
+                _ => "__nova_print_int",
+            };
+            return format!("{}({})?", helper, self.expr(arg));
+        }
+        let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
+        let call = format!("{}({})", safe_identifier(callee), values.join(", "));
+        // `?` only on a call to a function that declares the effect pair.
+        if self.printing.contains(callee) {
+            format!("{}?", call)
+        } else {
+            call
+        }
+    }
+
+    /// The NOVA type of a `print` argument. `string` picks the string helper,
+    /// `bool` the bool one, everything else the integer one.
+    fn print_kind(&self, expr: &SirExpr) -> &'static str {
+        match self.infer_type(expr).as_str() {
+            "string" | "String" | "str" => "string",
+            "bool" => "bool",
+            _ => "int",
+        }
+    }
+
+    /// The NOVA type of an expression, as far as the SIR and the bindings say.
+    ///
+    /// SIR carries the static type only on a `Typed` node; for the rest this
+    /// follows literals, comparisons, `!`, and the declared type of a binding or
+    /// a return type.
+    fn infer_type(&self, expr: &SirExpr) -> String {
+        match expr {
+            SirExpr::Literal(lit) => match lit {
+                SirLiteral::Int(_) => "int",
+                SirLiteral::Bool(_) => "bool",
+                SirLiteral::String(_) => "string",
+                _ => "int",
+            }
+            .to_string(),
+            SirExpr::Var(name) => self
+                .local_types
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| "int".to_string()),
+            SirExpr::BinOp { op, .. } => match op {
+                SirBinOp::Eq
+                | SirBinOp::Ne
+                | SirBinOp::Lt
+                | SirBinOp::Le
+                | SirBinOp::Gt
+                | SirBinOp::Ge
+                | SirBinOp::And
+                | SirBinOp::Or => "bool".to_string(),
+                _ => "int".to_string(),
+            },
+            SirExpr::UnaryOp { op, .. } => match op {
+                SirUnOp::Not => "bool".to_string(),
+                SirUnOp::Neg => "int".to_string(),
+            },
+            SirExpr::Call { callee, .. } => {
+                if callee == "print" || callee == "println" {
+                    "void".to_string()
+                } else {
+                    self.return_types
+                        .get(callee)
+                        .cloned()
+                        .unwrap_or_else(|| "int".to_string())
+                }
+            }
+            SirExpr::Typed { typ, .. } => typ.clone(),
+            SirExpr::If { then_expr, .. } => self.infer_type(then_expr),
+            SirExpr::Assign { value, .. } => self.infer_type(value),
+            _ => "int".to_string(),
+        }
+    }
+
+    fn writeln(&mut self, line: &str) {
+        let indent = "    ".repeat(self.indent_level);
+        self.output.push_str(&indent);
+        self.output.push_str(line);
+        self.output.push('\n');
+    }
+}
+
+fn is_entry(name: &str) -> bool {
+    name == "main" || name == "__main"
+}
+
+fn is_void(typ: &str) -> bool {
+    matches!(typ, "void" | "()" | "" | "!" | "unit")
+}
+
+fn is_int(typ: &str) -> bool {
+    matches!(typ, "int" | "i32" | "i64")
+}
+
+fn is_supported_scalar(typ: &str) -> bool {
+    matches!(
+        typ,
+        "int" | "i32" | "i64" | "bool" | "string" | "String" | "str" | "void" | "()"
+    )
+}
+
+/// The Blood type for a NOVA type name.
+fn blood_type(typ: &str) -> &'static str {
+    match typ.trim() {
+        "int" | "i32" | "i64" => "i64",
+        "bool" => "bool",
+        "string" | "String" | "str" => "str",
+        "void" | "()" => "()",
+        _ => "i64",
+    }
+}
+
+fn binary_op(op: &SirBinOp) -> &'static str {
+    match op {
+        SirBinOp::Add => "+",
+        SirBinOp::Sub => "-",
+        SirBinOp::Mul => "*",
+        SirBinOp::Div => "/",
+        SirBinOp::Mod => "%",
+        SirBinOp::Eq => "==",
+        SirBinOp::Ne => "!=",
+        SirBinOp::Lt => "<",
+        SirBinOp::Le => "<=",
+        SirBinOp::Gt => ">",
+        SirBinOp::Ge => ">=",
+        SirBinOp::And => "&&",
+        SirBinOp::Or => "||",
+        // `validate` refuses a range; this is unreachable.
+        SirBinOp::Range => "..",
+    }
+}
+
+/// The functions that can reach `print`, directly or through a call.
+///
+/// Blood checks effects at the call site: a function calling one that declares
+/// `needs { std.sys.Stdio } fails { std.sys.IoError }` has to declare the same
+/// pair and write `?`. Emitting the pair on a function that cannot reach `print`
+/// would be a claim the program does not need to make, so this is computed from
+/// the call graph rather than assumed.
+fn printing_functions(program: &SirProgram) -> HashSet<String> {
+    let mut callees: HashMap<&str, HashSet<String>> = HashMap::new();
+    for function in &program.functions {
+        let mut names = HashSet::new();
+        collect_calls(&function.body, &mut names);
+        callees.insert(function.name.as_str(), names);
+    }
+
+    let mut printing: HashSet<String> = HashSet::new();
+    loop {
+        let mut changed = false;
+        for (name, calls) in &callees {
+            if printing.contains(*name) {
+                continue;
+            }
+            let direct = calls.contains("print") || calls.contains("println");
+            let indirect = calls.iter().any(|callee| printing.contains(callee));
+            if direct || indirect {
+                printing.insert(name.to_string());
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    printing
+}
+
+fn collect_calls(stmts: &[SirStatement], calls: &mut HashSet<String>) {
+    for stmt in stmts {
+        match stmt.peel() {
+            SirStatement::Let { value, .. } => collect_calls_expr(value, calls),
+            SirStatement::Expr(expr) => collect_calls_expr(expr, calls),
+            SirStatement::Return(Some(expr)) => collect_calls_expr(expr, calls),
+            SirStatement::Return(None) => {}
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                collect_calls_expr(condition, calls);
+                collect_calls(then_block, calls);
+                if let Some(else_block) = else_block {
+                    collect_calls(else_block, calls);
+                }
+            }
+            SirStatement::While { condition, body } => {
+                collect_calls_expr(condition, calls);
+                collect_calls(body, calls);
+            }
+            SirStatement::For { iterable, body, .. } => {
+                collect_calls_expr(iterable, calls);
+                collect_calls(body, calls);
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                collect_calls_expr(scrutinee, calls);
+                for (constant, body) in cases {
+                    collect_calls_expr(constant, calls);
+                    collect_calls(body, calls);
+                }
+                if let Some(default) = default {
+                    collect_calls(default, calls);
+                }
+            }
+            SirStatement::Block(body) => collect_calls(body, calls),
+            SirStatement::Break | SirStatement::Continue => {}
+            SirStatement::Spanned(inner, _) => {
+                collect_calls(std::slice::from_ref(inner.as_ref()), calls)
+            }
+        }
+    }
+}
+
+fn collect_calls_expr(expr: &SirExpr, calls: &mut HashSet<String>) {
+    match expr {
+        SirExpr::Call { callee, args } => {
+            calls.insert(callee.clone());
+            for arg in args {
+                collect_calls_expr(arg, calls);
+            }
+        }
+        SirExpr::BinOp { left, right, .. } => {
+            collect_calls_expr(left, calls);
+            collect_calls_expr(right, calls);
+        }
+        SirExpr::UnaryOp { operand, .. } => collect_calls_expr(operand, calls),
+        SirExpr::Typed { expr, .. }
+        | SirExpr::Cast { value: expr, .. }
+        | SirExpr::AddressOf(expr)
+        | SirExpr::Deref(expr)
+        | SirExpr::Assign { value: expr, .. } => collect_calls_expr(expr, calls),
+        SirExpr::If {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            collect_calls_expr(condition, calls);
+            collect_calls_expr(then_expr, calls);
+            if let Some(else_expr) = else_expr {
+                collect_calls_expr(else_expr, calls);
+            }
+        }
+        SirExpr::Block(stmts, tail) => {
+            collect_calls(stmts, calls);
+            if let Some(tail) = tail {
+                collect_calls_expr(tail, calls);
+            }
+        }
+        SirExpr::Array(items) | SirExpr::Tuple { items, .. } => {
+            for item in items {
+                collect_calls_expr(item, calls);
+            }
+        }
+        SirExpr::Index { array, index } => {
+            collect_calls_expr(array, calls);
+            collect_calls_expr(index, calls);
+        }
+        SirExpr::IndexAssign {
+            array,
+            index,
+            value,
+        } => {
+            collect_calls_expr(array, calls);
+            collect_calls_expr(index, calls);
+            collect_calls_expr(value, calls);
+        }
+        SirExpr::StringSlice { value, start, end } => {
+            collect_calls_expr(value, calls);
+            collect_calls_expr(start, calls);
+            collect_calls_expr(end, calls);
+        }
+        SirExpr::FieldAssign { object, value, .. } => {
+            collect_calls_expr(object, calls);
+            collect_calls_expr(value, calls);
+        }
+        SirExpr::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                collect_calls_expr(value, calls);
+            }
+        }
+        SirExpr::FieldAccess { object, .. } => collect_calls_expr(object, calls),
+        SirExpr::Closure { env, .. } => {
+            if let Some(env) = env {
+                collect_calls_expr(env, calls);
+            }
+        }
+        SirExpr::CallValue { callee, args, .. } => {
+            collect_calls_expr(callee, calls);
+            for arg in args {
+                collect_calls_expr(arg, calls);
+            }
+        }
+        SirExpr::Literal(_) | SirExpr::Var(_) | SirExpr::EnvAccess { .. } | SirExpr::SizeOf(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nova_common::sir::*;
+    use nova_common::Span;
+
+    fn function(name: &str, return_type: &str, body: Vec<SirStatement>) -> SirFunction {
+        SirFunction {
+            name: name.to_string(),
+            params: vec![],
+            return_type: Some(return_type.to_string()),
+            body,
+            span: Span::default(),
+            env_type: None,
+        }
+    }
+
+    fn program(functions: Vec<SirFunction>) -> SirProgram {
+        SirProgram {
+            functions,
+            globals: vec![],
+            structs: vec![],
+        }
+    }
+
+    #[test]
+    fn prints_an_int_through_the_helper() {
+        let source = program(vec![
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Expr(SirExpr::Call {
+                        callee: "print".to_string(),
+                        args: vec![SirExpr::Literal(SirLiteral::Int(7))],
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+
+        let code = BloodBackend::new().generate(&source);
+        assert!(code.contains("__nova_print_int(7)?"), "{code}");
+        // The entry point is renamed and wrapped: Blood's `main` returns `u8`.
+        assert!(code.contains("fn __nova_main() -> i64 needs { std.sys.Stdio } fails { std.sys.IoError } {"), "{code}");
+        assert!(code.contains("pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {"), "{code}");
+        assert!(code.contains("__nova_main()?.to_u8()"), "{code}");
+    }
+
+    #[test]
+    fn a_function_that_cannot_reach_print_carries_no_effect_clause() {
+        let source = program(vec![
+            SirFunction {
+                name: "add".to_string(),
+                params: vec![
+                    SirParam {
+                        name: "a".to_string(),
+                        typ: "int".to_string(),
+                    },
+                    SirParam {
+                        name: "b".to_string(),
+                        typ: "int".to_string(),
+                    },
+                ],
+                return_type: Some("int".to_string()),
+                body: vec![SirStatement::Return(Some(SirExpr::BinOp {
+                    left: Box::new(SirExpr::Var("a".to_string())),
+                    op: SirBinOp::Add,
+                    right: Box::new(SirExpr::Var("b".to_string())),
+                }))],
+                span: Span::default(),
+                env_type: None,
+            },
+            function(
+                "main",
+                "void",
+                vec![SirStatement::Expr(SirExpr::Call {
+                    callee: "add".to_string(),
+                    args: vec![
+                        SirExpr::Literal(SirLiteral::Int(1)),
+                        SirExpr::Literal(SirLiteral::Int(2)),
+                    ],
+                })],
+            ),
+        ]);
+
+        let code = BloodBackend::new().generate(&source);
+        assert!(code.contains("fn add(a: i64, b: i64) -> i64 {"), "{code}");
+        assert!(code.contains("add(1, 2)"), "{code}");
+        assert!(!code.contains("add(1, 2)?"), "{code}");
+    }
+
+    #[test]
+    fn a_binding_carries_the_type_its_slot_needs() {
+        let source = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::Let {
+                name: "x".to_string(),
+                typ: None,
+                value: SirExpr::Literal(SirLiteral::Int(0)),
+            }],
+        )]);
+
+        let code = BloodBackend::new().generate(&source);
+        // Blood refuses `let x = 0` (`untyped_literal`): the slot has to say.
+        assert!(code.contains("let x: i64 = 0"), "{code}");
+    }
+
+    #[test]
+    fn validate_refuses_what_the_subset_cannot_express() {
+        let array = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::Let {
+                name: "xs".to_string(),
+                typ: None,
+                value: SirExpr::Array(vec![SirExpr::Literal(SirLiteral::Int(1))]),
+            }],
+        )]);
+        assert_eq!(validate(&array), Err("an array"));
+
+        let float = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::Expr(SirExpr::Literal(SirLiteral::Float(1.5)))],
+        )]);
+        assert_eq!(validate(&float), Err("a float"));
+
+        let loop_ = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::For {
+                pattern: "i".to_string(),
+                iterable: SirExpr::BinOp {
+                    left: Box::new(SirExpr::Literal(SirLiteral::Int(0))),
+                    op: SirBinOp::Range,
+                    right: Box::new(SirExpr::Literal(SirLiteral::Int(5))),
+                },
+                body: vec![],
+            }],
+        )]);
+        assert_eq!(validate(&loop_), Err("a for loop"));
+    }
+
+    #[test]
+    fn validate_accepts_the_subset() {
+        let source = program(vec![function(
+            "main",
+            "int",
+            vec![
+                SirStatement::Let {
+                    name: "x".to_string(),
+                    typ: Some("int".to_string()),
+                    value: SirExpr::Literal(SirLiteral::Int(1)),
+                },
+                SirStatement::While {
+                    condition: SirExpr::BinOp {
+                        left: Box::new(SirExpr::Var("x".to_string())),
+                        op: SirBinOp::Lt,
+                        right: Box::new(SirExpr::Literal(SirLiteral::Int(10))),
+                    },
+                    body: vec![SirStatement::Expr(SirExpr::Call {
+                        callee: "print".to_string(),
+                        args: vec![SirExpr::Var("x".to_string())],
+                    })],
+                },
+                SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+            ],
+        )]);
+
+        assert_eq!(validate(&source), Ok(()));
+    }
+}

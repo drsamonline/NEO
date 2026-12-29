@@ -11,3 +11,4 @@ nova-common = { path = "../crates/nova-common" }
 nova-backend-js = { path = "../backends/javascript" }
 nova-backend-rust = { path = "../backends/rust" }
 nova-backend-wasm = { path = "../backends/wasm" }
+nova-backend-blood = { path = "../backends/blood" }

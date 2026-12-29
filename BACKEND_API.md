@@ -1,7 +1,7 @@
 # Backend API
 
-What a code generator must provide, and the rules it must follow. There are four:
-`compiler/src/backend/` (C, the reference) and `backends/{javascript,rust,wasm}/`.
+What a code generator must provide, and the rules it must follow. There are five:
+`compiler/src/backend/` (C, the reference) and `backends/{javascript,rust,wasm,blood}/`.
 
 ## The contract
 

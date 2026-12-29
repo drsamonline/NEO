@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **A fifth target: `--target blood`.** `backends/blood` emits one Blood source file from SIR
+  for `anomalyco/blood` v0.0.26 (MIT, pre-alpha). The B1 subset is ints, bools, strings,
+  `print`, arithmetic, `if`, `while`, functions and recursion; everything else is refused by
+  `validate` with a message naming the construct, and the list is in `COMPATIBILITY.md`.
+  Blood checks effects at the call site, so every function that can reach `print` carries
+  `needs { std.sys.Stdio } fails { std.sys.IoError }` and every call to one is written with
+  `?`; `let x = 0` is refused (`untyped_literal`) so bindings carry their type.
+  `.github/workflows/blood.yml` installs Blood 0.0.26 by SHA-256 and runs `blood check` over
+  every example the backend accepts; a refusal is counted as held, not as a pass.
 - **Stage 8: a Blood backend, planned.** `DEV_PLAN.md` gains the plan for a fifth target — Anomaly's
   Blood 0.0.26 (MIT, pre-alpha) — with the release pinned by SHA-256, the six constructs checked
   against `blood check` before any code was written, and batches B0–B5 each with a done-when.

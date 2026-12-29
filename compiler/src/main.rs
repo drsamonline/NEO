@@ -3,6 +3,7 @@
 //! The compiler lowers NOVA source to C and can hand that C to the system C
 //! compiler to produce a runnable executable.
 
+use nova_backend_blood::BloodBackend;
 use nova_backend_js::JsBackend;
 use nova_backend_rust::RustBackend;
 use nova_backend_wasm::WasmBackend;
@@ -35,7 +36,7 @@ OPTIONS:
     -o, --output <path>   output path (default: the source file's stem)
         --module-root <dir>  also search <dir> for `use`d modules; repeatable.
                           `nova-pkg` passes one per dependency.
-        --target <name>   backend to emit: c (default), js, rust, or wasm
+        --target <name>   backend to emit: c (default), js, rust, wasm, or blood
         --error-format <f>  human (default) or json — one JSON object per
                             diagnostic on stdout, nothing on stderr
     -V, --version         print the compiler version
@@ -43,8 +44,9 @@ OPTIONS:
 
 Generated C calls the NOVA runtime (`nova_runtime.h` / `nova_runtime.c`).
 `emit -o` writes those beside the C; `build` and `run` link them in.
-`--target js|rust|wasm` emits source (WebAssembly text format); only the C backend
-has a build/run path. `test --parity` runs all four when `node`, `rustc` and
+`--target js|rust|wasm|blood` emits source (WebAssembly text format for wasm,
+a Blood package file for blood); only the C backend has a build/run path.
+`test --parity` runs the four reference targets when `node`, `rustc` and
 `wat2wasm` are installed (WASM is reported `held` otherwise).
 ";
 
@@ -144,6 +146,7 @@ enum Target {
     JavaScript,
     Rust,
     WebAssembly,
+    Blood,
 }
 
 impl Target {
@@ -153,6 +156,7 @@ impl Target {
             Target::JavaScript => "js",
             Target::Rust => "rust",
             Target::WebAssembly => "wasm",
+            Target::Blood => "blood",
         }
     }
 }
@@ -361,8 +365,9 @@ fn parse_args(args: &[String]) -> (PathBuf, Option<PathBuf>, Target, Vec<String>
                     Some("js") | Some("javascript") => target = Target::JavaScript,
                     Some("rust") => target = Target::Rust,
                     Some("wasm") | Some("wat") => target = Target::WebAssembly,
+                    Some("blood") => target = Target::Blood,
                     Some(other) => die(&format!(
-                        "unknown target `{other}`: expected `c`, `js`, `rust`, or `wasm`"
+                        "unknown target `{other}`: expected `c`, `js`, `rust`, `wasm`, or `blood`"
                     )),
                     None => die("`--target` needs a name"),
                 }
@@ -576,6 +581,14 @@ fn compile_to(input: &Path, target: Target) -> String {
                 ));
             }
             WasmBackend::new().generate(&sir)
+        }
+        Target::Blood => {
+            if let Err(feature) = nova_backend_blood::validate(&sir) {
+                die(&format!(
+                    "the blood target does not support {feature} yet; use --target c, js, rust or wasm"
+                ));
+            }
+            BloodBackend::new().generate(&sir)
         }
     }
 }
@@ -1032,6 +1045,12 @@ fn doctor(json: bool) -> ! {
         ToolStatus::detect("node", "node".to_string(), &["--version"], "install Node.js for JS and WASM parity"),
         ToolStatus::detect("rustc", "rustc".to_string(), &["--version"], "install Rust for the Rust backend"),
         ToolStatus::detect("wat2wasm", "wat2wasm".to_string(), &[], "npm install --global wat2wasm"),
+        ToolStatus::detect(
+            "blood",
+            "blood".to_string(),
+            &["--version"],
+            "install the Blood compiler for the Blood backend (github.com/anomalyco/blood)",
+        ),
     ];
 
     let available = |name: &str| tools.iter().any(|tool| tool.name == name && tool.available);
@@ -1058,6 +1077,7 @@ fn doctor(json: bool) -> ! {
         ("js", available("node"), "emit and parity"),
         ("rust", available("rustc"), "emit and parity"),
         ("wasm", available("node") && available("wat2wasm"), "emit and parity"),
+        ("blood", available("blood"), "emit and check"),
     ];
 
     println!("\nbackends");
@@ -1119,6 +1139,7 @@ fn print_doctor_json(tools: &[ToolStatus]) {
         ("js", available("node")),
         ("rust", available("rustc")),
         ("wasm", available("node") && available("wat2wasm")),
+        ("blood", available("blood")),
     ];
     println!("  \"backends\": [");
     for (index, (name, ready)) in backends.iter().enumerate() {
