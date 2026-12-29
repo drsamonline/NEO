@@ -433,9 +433,10 @@ pub struct BloodBackend {
     /// Global names, and the functions that touch one (directly or by calling one).
     globals: HashSet<String>,
     uses_globals: HashSet<String>,
-    /// Closure signature -> the lifted closure functions with that signature, in
-    /// the order their enum variants are numbered.
-    closure_enums: HashMap<String, Vec<String>>,
+    /// Closure signature -> (lifted function, has an environment), in the order
+    /// their enum variants are numbered. A closure that captures nothing has no
+    /// environment struct, though its lifted function still names one.
+    closure_enums: HashMap<String, Vec<(String, bool)>>,
     /// Struct name -> its fields, for the `__env_N` constructors.
     struct_fields: HashMap<String, Vec<String>>,
 }
@@ -474,7 +475,24 @@ impl BloodBackend {
         self.mut_params = mutated_params(program);
         self.globals = program.globals.iter().map(|g| g.name.clone()).collect();
         self.uses_globals = global_functions(program);
-        self.closure_enums = collect_closures(program);
+        self.closure_enums = collect_closures(program)
+            .into_iter()
+            .map(|(signature, names)| {
+                let variants = names
+                    .into_iter()
+                    .map(|name| {
+                        let has_env = program
+                            .functions
+                            .iter()
+                            .find(|f| f.name == name)
+                            .and_then(|f| f.env_type.clone())
+                            .is_some_and(|env| self.structs.contains(&env));
+                        (name, has_env)
+                    })
+                    .collect();
+                (signature, variants)
+            })
+            .collect();
         self.struct_fields = program
             .structs
             .iter()
@@ -496,15 +514,18 @@ impl BloodBackend {
         // One enum per closure signature: the environment and the code pointer.
         for (signature, names) in &self.closure_enums {
             let mut variants: Vec<String> = Vec::new();
-            for (index, name) in names.iter().enumerate() {
+            for (index, (name, has_env)) in names.iter().enumerate() {
                 let Some(lifted) = program.functions.iter().find(|f| &f.name == name) else {
                     continue;
                 };
-                let env = lifted
-                    .env_type
-                    .clone()
-                    .unwrap_or_else(|| "()".to_string());
-                let mut pointer: Vec<String> = vec![self.blood_type(&env)];
+                let mut pointer: Vec<String> = Vec::new();
+                if *has_env {
+                    let env = lifted
+                        .env_type
+                        .clone()
+                        .unwrap_or_else(|| "()".to_string());
+                    pointer.push(self.blood_type(&env));
+                }
                 for param in &lifted.params {
                     pointer.push(self.blood_type(&param.typ));
                 }
@@ -517,10 +538,16 @@ impl BloodBackend {
                 } else {
                     format!(" -> {}", self.blood_type(&ret))
                 };
+                let env_field = if *has_env {
+                    let env = lifted.env_type.clone().unwrap_or_default();
+                    format!("env: {}, ", self.blood_type(&env))
+                } else {
+                    String::new()
+                };
                 variants.push(format!(
-                    "    V{} {{ env: {}, code: fn({}){} }},",
+                    "    V{} {{ {}code: fn({}){} }},",
                     index,
-                    self.blood_type(&env),
+                    env_field,
                     pointer.join(", "),
                     arrow
                 ));
@@ -606,7 +633,9 @@ impl BloodBackend {
 
         let mut params: Vec<String> = Vec::new();
         if let Some(env_type) = &func.env_type {
-            params.push(format!("__env: {}", self.blood_type(env_type)));
+            if self.structs.contains(env_type) {
+                params.push(format!("__env: {}", self.blood_type(env_type)));
+            }
         }
         let declared: Vec<String> = func
             .params
@@ -957,13 +986,20 @@ impl BloodBackend {
                 let arms: Vec<String> = self
                     .closure_enums
                     .get(&signature)
-                    .map(|names| {
-                        (0..names.len())
-                            .map(|index| {
-                                format!(
-                                    ".V{} {{ env, code }} => code({})",
-                                    index, call_args
-                                )
+                    .map(|variants| {
+                        variants
+                            .iter()
+                            .enumerate()
+                            .map(|(index, (_, has_env))| {
+                                if *has_env {
+                                    format!(".V{} {{ env, code }} => code({})", index, call_args)
+                                } else {
+                                    format!(
+                                        ".V{} {{ code }} => code({})",
+                                        index,
+                                        values.join(", ")
+                                    )
+                                }
                             })
                             .collect()
                     })
@@ -1061,8 +1097,10 @@ impl BloodBackend {
 
     fn borrows_string(&self, expr: &SirExpr) -> bool {
         match expr {
-            SirExpr::Typed { expr, .. } => self.borrows_string(expr),
-            SirExpr::Var(_) => self.infer_type(expr) == "string",
+            SirExpr::Typed { expr, typ } => {
+                typ == "string" || self.borrows_string(expr)
+            }
+            SirExpr::Var(_) | SirExpr::EnvAccess { .. } => self.infer_type(expr) == "string",
             _ => false,
         }
     }
@@ -1141,21 +1179,22 @@ impl BloodBackend {
         } else {
             closure_enum_name(signature)
         };
-        let index = self
+        let (index, has_env) = self
             .closure_enums
             .values()
-            .flat_map(|names| names.iter().position(|n| n == name))
-            .next()
-            .unwrap_or(0);
-        match env {
-            Some(env) => format!(
+            .flat_map(|names| names.iter().enumerate())
+            .find(|(_, (n, _))| n == name)
+            .map(|(index, (_, has_env))| (index, *has_env))
+            .unwrap_or((0, false));
+        match (env, has_env) {
+            (Some(env), true) => format!(
                 "{}.V{} {{ env: {}, code: {} }}",
                 enum_name,
                 index,
                 self.expr(env),
                 name
             ),
-            None => format!("{}.V{} {{ env: (), code: {} }}", enum_name, index, name),
+            _ => format!("{}.V{} {{ code: {} }}", enum_name, index, name),
         }
     }
 
