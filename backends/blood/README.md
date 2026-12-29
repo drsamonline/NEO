@@ -56,7 +56,8 @@ function that mutates it is mutated too.
 
 `.github/workflows/blood.yml` runs two steps over `examples/**/*.nova`:
 
-1. `blood check` on the emitted source — typecheck and ownership, no Clang needed.
+1. `blood check` over `examples/` and `tests/parity/` — 11 programs check, 5 are refused by name
+   and counted as held.
 2. `blood build`, run, and diff stdout and exit status against the C reference — all five
    examples the backend accepts agree.
 
