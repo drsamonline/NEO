@@ -465,7 +465,7 @@ plan should borrow rather than invent.
 | Hand-maintained docs site | `mdBook` + `mdbook-linkcheck` | `docs/language/` is already markdown; the HTML is hand-written |
 | No editor syntax highlighting | ✅ TextMate grammar in `vscode-extension/syntaxes/`, generated from `token.rs` | Highlighting in VS Code now; `tree-sitter-nova` would add other editors and a fallback parser for the LSP |
 | Supply chain unguarded | ✅ `cargo-deny` — licences, sources, bans, advisories (`security.yml`) | Licence and advisory gate; `deny.toml` is now the policy `NOTICE` claims. **SBOM generation is still open.** |
-| MSRV undeclared | `rust-version` in `[workspace.package]` + `cargo-msrv` | A pin that means something |
+| MSRV undeclared | ✅ `rust-version = "1.70"` in `[workspace.package]`, checked by the `msrv` job in `ci.yml` (`cargo check --workspace --all-targets` on 1.70.0) | A pin that means something: `Option::is_some_and` (1.70) is the newest std API in use |
 
 ---
 

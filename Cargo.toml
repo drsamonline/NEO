@@ -19,6 +19,11 @@ resolver = "2"
 [workspace.package]
 version = "0.8.4"
 edition = "2021"
+# The oldest Rust that builds the workspace, and CI checks it (`msrv` in ci.yml):
+# `Option::is_some_and` (1.70) is the newest std API in use. `rust-version` is what
+# cargo-msrv and every downstream tool reads; the toolchain pin in
+# rust-toolchain.toml is a different thing and stays on `stable`.
+rust-version = "1.70"
 # The repository is MIT (`LICENSE`). Declaring it per package matters: a crate
 # with no `license` field is legally ambiguous for anyone who vendors it, and a
 # root `LICENSE` file does not automatically attach to each crate's metadata.

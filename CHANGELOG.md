@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **A declared MSRV: `rust-version = "1.70"`** in `[workspace.package]`, with an `msrv` job in
+  `ci.yml` that runs `cargo check --workspace --all-targets` on 1.70.0 — a declaration that
+  is a check. `Option::is_some_and` (1.70) is the newest std API the workspace uses.
 - **`tools/stdlib-tests-check.py`** measures how many stdlib functions the value tests call:
   **248 of 249**. Two documents stated it differently — the test file's docstring said 189,
   `DEV_PLAN.md` said "about 110 of 249" — and neither was measured. `io.write` and

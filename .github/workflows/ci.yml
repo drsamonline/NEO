@@ -184,3 +184,17 @@ jobs:
       # shared runner measures the runner, not the compiler, and it failed for
       # reasons nobody could act on. It now runs on a schedule and on demand,
       # where a noisy result can be re-run instead of blocking a merge.
+
+  msrv:
+    name: Minimum supported Rust (1.70)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # was @v4
+      # `rust-version` in Cargo.toml is a declaration; this is what makes it a
+      # check. `cargo check` rather than `cargo test`: the tests need a C
+      # compiler and a built compiler binary, and the question here is whether
+      # the workspace compiles on the oldest Rust it claims.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec   # was @stable
+        with:
+          toolchain: 1.70.0
+      - run: cargo check --workspace --all-targets
