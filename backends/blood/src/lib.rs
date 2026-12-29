@@ -910,7 +910,15 @@ mod tests {
             function(
                 "main",
                 "int",
-                vec![SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0))))],
+                vec![
+                    // `title_of` has to be reachable from the entry point or it is
+                    // not emitted at all.
+                    SirStatement::Expr(SirExpr::Call {
+                        callee: "title_of".to_string(),
+                        args: vec![SirExpr::Literal(SirLiteral::String("NOVA".to_string()))],
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
             ),
         ]);
 
