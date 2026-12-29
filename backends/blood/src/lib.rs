@@ -1239,11 +1239,11 @@ mod tests {
                     SirStatement::Expr(SirExpr::FieldAssign {
                         object: Box::new(SirExpr::Var("p".to_string())),
                         field: "y".to_string(),
-                        value: SirExpr::FieldAccess {
+                        value: Box::new(SirExpr::FieldAccess {
                             object: Box::new(SirExpr::Var("p".to_string())),
                             field: "y".to_string(),
                             struct_type: "Point".to_string(),
-                        },
+                        }),
                         struct_type: "Point".to_string(),
                     }),
                     SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
