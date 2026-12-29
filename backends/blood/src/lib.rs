@@ -69,7 +69,50 @@ fn __nova_print_bool(value: bool) needs { std.sys.Stdio } fails { std.sys.IoErro
 }
 
 fn __nova_print_float(value: f64) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    __nova_print_line(std.text.show(value))?
+    __nova_print_line(__nova_g(value))?
+}
+
+// `printf("%g")`, which is what the C reference prints a float with. Blood's
+// `std.text.show` for an f64 is the shortest text that reads back as the value
+// (`100.0` prints as `100.0`, `1000000.0` as `1000000`), so it is not that.
+// %g is six significant digits, scientific notation below 1e-4 and at 1e6 and
+// above, trailing zeros stripped.
+fn __nova_g_trim(text: str) -> str {
+    let at: u64 = text.find("e") ?? text.len()
+    let stop: u64 = at
+    while stop > 0u64 && text[stop - 1u64..stop] == "0" {
+        stop = stop - 1u64
+    }
+    if stop > 0u64 && text[stop - 1u64..stop] == "." {
+        stop = stop - 1u64
+    }
+    let mantissa: str = text[0..stop]
+    let exponent: str = text[at..text.len()]
+    return "${mantissa}${exponent}"
+}
+
+fn __nova_g(value: f64) -> str {
+    if value == 0.0 {
+        return "0"
+    }
+    let magnitude: f64 = if value < 0.0 { -value } else { value }
+    let exponent: i64 = 0
+    let scaled: f64 = magnitude
+    while scaled >= 10.0 {
+        scaled = scaled / 10.0
+        exponent = exponent + 1
+    }
+    while scaled < 1.0 {
+        scaled = scaled * 10.0
+        exponent = exponent - 1
+    }
+    if exponent < -4 || exponent >= 6 {
+        return __nova_g_trim(std.text.fmt_f64_sci(value, 5))
+    }
+    let decimals: u64 = (5 - exponent).to_u64()
+    let text: str = ""
+    std.text.push_f64_trimmed(mut text, value, decimals.to_u8())
+    return text
 }
 "#;
 

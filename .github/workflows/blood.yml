@@ -107,15 +107,6 @@ jobs:
               continue
             fi
 
-            # A float prints through std.text.show, which is Blood's formatter and
-            # not printf("%g"): 1000000.0 is `1000000` there and `1e+06` in C. The
-            # two programs that print a float are type-checked and not compared.
-            case "$program" in
-              tests/parity/floats.nova|tests/parity/float_struct.nova)
-                echo "skip   $program (float print is not %g)"
-                continue
-                ;;
-            esac
             printf 'Package {\n    name: "nova"\n    version: "0.1.0"\n    entry: "nova.main"\n}\n' > "$dir/package.blood"
 
             if ! "$nova" emit "$program" -o "$dir/$name.c" 2>"$dir/c.log"; then
