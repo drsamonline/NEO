@@ -205,9 +205,9 @@ fn validate_expr(
                 return Err("a range");
             }
             validate_expr(left, known, structs, signatures)?;
-            validate_expr(right, known, structs)
+            validate_expr(right, known, structs, signatures)
         }
-        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs),
+        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs, signatures),
         SirExpr::Call { callee, args } => {
             if callee == "print" || callee == "println" {
                 if args.len() != 1 {
@@ -241,8 +241,8 @@ fn validate_expr(
             }
             Ok(())
         }
-        SirExpr::Assign { value, .. } => validate_expr(value, known, structs),
-        SirExpr::Typed { expr, .. } => validate_expr(expr, known, structs),
+        SirExpr::Assign { value, .. } => validate_expr(value, known, structs, signatures),
+        SirExpr::Typed { expr, .. } => validate_expr(expr, known, structs, signatures),
         SirExpr::If {
             condition,
             then_expr,
@@ -251,7 +251,7 @@ fn validate_expr(
             validate_expr(condition, known, structs, signatures)?;
             validate_expr(then_expr, known, structs, signatures)?;
             match else_expr {
-                Some(else_expr) => validate_expr(else_expr, known, structs),
+                Some(else_expr) => validate_expr(else_expr, known, structs, signatures),
                 None => Ok(()),
             }
         }
@@ -264,7 +264,7 @@ fn validate_expr(
         }
         SirExpr::Index { array, index } => {
             validate_expr(array, known, structs, signatures)?;
-            validate_expr(index, known, structs)
+            validate_expr(index, known, structs, signatures)
         }
         SirExpr::IndexAssign {
             array,
@@ -273,7 +273,7 @@ fn validate_expr(
         } => {
             validate_expr(array, known, structs, signatures)?;
             validate_expr(index, known, structs, signatures)?;
-            validate_expr(value, known, structs)
+            validate_expr(value, known, structs, signatures)
         }
         SirExpr::StringSlice { .. } => Err("a string slice"),
         SirExpr::Tuple { name, items } => {
@@ -300,10 +300,10 @@ fn validate_expr(
             }
             Ok(())
         }
-        SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs),
+        SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs, signatures),
         SirExpr::FieldAssign { object, value, .. } => {
             validate_expr(object, known, structs, signatures)?;
-            validate_expr(value, known, structs)
+            validate_expr(value, known, structs, signatures)
         }
     }
 }
