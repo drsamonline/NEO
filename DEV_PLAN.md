@@ -36,7 +36,7 @@ the code and a CI run, and the run is named where it matters.
 | C runtime shim | ✅ `compiler/src/runtime.rs`, embedded in the binary | runtime + end-to-end tests |
 | CLI | ✅ `emit` / `build` / `run` / `doctor` / `test --parity` | end-to-end tests |
 | JS / Rust / WASM backends | ⚠️ exercised subset; C is the reference | `tests/parity/` in CI |
-| Blood backend (new, Stage 8) | 🟡 B1–B4: `backends/blood` emits ints, bools, floats, strings, print, arithmetic, if, while, functions, recursion, structs, tuples, range-for, match, `int` arrays as locals and as parameters (`mut` borrow convention), `int` globals as a stateful service; closures refused (a Blood stored closure cannot capture); `blood check` + stdout parity in `blood.yml` | `blood.yml`, backend unit tests |
+| Blood backend (Stage 8) | ✅ B1–B4: `backends/blood` emits ints, bools, floats, strings, print, arithmetic, if, while, functions, recursion, structs, tuples, range-for, match, block expressions, `int` arrays as locals and as parameters (`mut` borrow convention), `int` globals as a stateful service; closures refused by name (a closure that prints has no representation: a `fn` value captures no services); `blood check` + stdout parity in `blood.yml` | `blood.yml`, backend unit tests |
 | Runtime crate | ❌ deleted 2026-11-26 (ADR 0021) — nothing depended on it; generated C links the shim in `compiler/src/runtime.rs` | ADR 0021 |
 | Standard library | ⚠️ 4 modules, **249 of 249 functions usable** — the table is generated, not typed; a `[float]` array is still `NovaArray` of `int` (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |
@@ -427,11 +427,18 @@ pinned by SHA-256, and a version bump is its own commit.
 prints what the C reference prints, and everything else is refused by name.
 
 **Where parity runs.** In `blood.yml`, not in `test --parity`: the harness compares the
-four reference targets, and a refusal there reads as INCOMPLETE. Twelve programs pass
-`blood check` (five examples, seven parity programs), four are refused by name, and all
-twelve agree with the C reference on stdout and exit status. A float prints through a `%g`
-formatter written in Blood (`__nova_g`), because `std.text.show` is the shortest round-trip
-text and not `printf("%g")`.
+four reference targets, and a refusal there reads as INCOMPLETE. Thirteen programs pass
+`blood check` (five examples, eight parity programs), three are refused by name — the three
+closure programs — and all thirteen agree with the C reference on stdout and exit status. A
+float prints through a `%g` formatter written in Blood (`__nova_g`), because
+`std.text.show` is the shortest round-trip text and not `printf("%g")`.
+
+**Closures: refused, and why it is final.** Blood stores a function value only as a
+`fn(T) -> R` pointer that captures nothing, and a `fn` value cannot use a service
+(`service_wiring`). `tests/parity/closures.nova` has `|s| print(s)`, so a NOVA closure that
+prints has no representation here. An enum per signature (environment + code pointer) was
+emitted and answered three refusals before this one stopped it; the chain is in
+`backends/blood/README.md`.
 
 ---
 
