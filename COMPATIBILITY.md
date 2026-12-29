@@ -97,33 +97,33 @@ offsets, and the host bridge all change. Nothing in `examples/`, `tests/parity/`
 library uses one, so it is refused rather than built for a construct nothing asks for. The closures
 and string-slicing refusals are the same kind of statement: a limit that is named, not a bug.
 
-**Blood refuses.** The Blood backend is the smallest of the five and says so: it was written against
-Blood v0.0.26 (2026-12-28), which is pre-alpha with no backward-compatibility promise, and its
-workflow pins the archive by SHA-256. Everything outside the subset below is refused by name.
+**Blood refuses.** The Blood backend was written against Blood v0.0.26 (2026-12-28), which is
+pre-alpha with no backward-compatibility promise, and its workflow pins the archive by SHA-256.
+The subset it accepts is ints, bools, strings, `print`, arithmetic, `if`, `while`, functions,
+recursion, structs and tuples, `for` over a range, `match`, and `int` arrays as locals.
+Everything else is refused by name.
 
 | Construct | Message |
 |---|---|
-| a struct | *a struct* |
-| a global variable | *a global variable* |
+| a global variable | *a global variable* — a Blood top-level `let` is a `const` |
 | a closure | *a closure* |
-| a `for` loop | *a for loop* |
-| a `match` statement | *a match statement* |
+| a `for` loop over something that is not a range | *a for loop over something that is not a range* |
 | `break` / `continue` | *break* / *continue* |
 | a `float` | *a float* |
 | a `char` literal | *a char literal* |
 | a unit literal | *a unit literal* |
 | a range | *a range* |
-| an array, its index, or an index assignment | *an array* |
 | a string slice | *a string slice* |
-| a tuple | *a tuple* |
+| a tuple whose struct was not declared | *a tuple* |
 | `sizeof` | *sizeof* |
 | a cast | *a cast* |
 | a reference (`&x`, `*x`) | *a reference* |
+| a struct whose name was not declared | *a struct* |
 | a block expression | *a block expression* |
 | a `print` with more than one argument | *a multi-argument print* |
-| a standard-library call | *a builtin call* |
-| a parameter of a type outside int, bool, string and void | *a parameter of this type* |
-| a return type outside int, bool, string and void | *a return type other than int, bool, string or void* |
+| a standard-library call other than `array_push` / `array_len` | *a builtin call* |
+| a parameter of a type outside int, bool, string, void and a struct — an array parameter included | *a parameter of this type* |
+| a return type outside int, bool, string, void and a struct | *a return type outside int, bool, string, void and a struct* |
 | a `main` returning anything but `int` or nothing | *a main that returns something other than int* |
 
 ## Installable from a release, not from a package manager

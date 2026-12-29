@@ -7,8 +7,18 @@
 //! the syntax is a commit to this file, not a silent failure.
 //!
 //! The subset is what `validate` accepts and nothing else: `int`, `bool` and
-//! `string` values, `print`, arithmetic, `if`, `while`, functions and recursion.
+//! `string` values, `print`, arithmetic, `if`, `while`, functions, recursion,
+//! structs and tuples, `for` over a range, `match`, and `int` arrays as locals.
 //! Everything else is refused by name.
+//!
+//! Three more Blood facts the later constructs rest on:
+//!
+//! - **An array is a `Vec<i64>`** with no literal form, so `[1, 2]` is a block
+//!   expression that builds one; `array_push` / `array_len` lower to `.push()`
+//!   and `.len().to_i64()`.
+//! - **An index is a `u64`**, so a NOVA `int` index is written `.to_u64()`.
+//! - **A top-level `let` is a `const`**, so a mutable global has no counterpart
+//!   here and is refused.
 //!
 //! Two facts about Blood shape the emitter:
 //!
@@ -63,13 +73,12 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
     let Some(reachable) = reachable_functions(program) else {
         return Ok(());
     };
-    if !program.structs.is_empty() {
-        return Err("a struct");
-    }
     if !program.globals.is_empty() {
+        // Blood has no mutable top-level value: a top-level `let` is a `const`.
         return Err("a global variable");
     }
     let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
+    let structs: HashSet<&str> = program.structs.iter().map(|s| s.name.as_str()).collect();
     for function in &program.functions {
         if !reachable.contains(&function.name) {
             continue;
@@ -78,59 +87,94 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             return Err("a closure");
         }
         if let Some(ret) = function.return_type.as_deref() {
-            if !is_supported_scalar(ret) {
-                return Err("a return type other than int, bool, string or void");
+            if !is_supported_type(ret, &structs) {
+                return Err("a return type outside int, bool, string, void and a struct");
             }
             if is_entry(&function.name) && !is_void(ret) && !is_int(ret) {
                 return Err("a main that returns something other than int");
             }
         }
         for param in &function.params {
-            if !is_supported_scalar(&param.typ) {
+            if !is_supported_type(&param.typ, &structs) {
                 return Err("a parameter of this type");
             }
         }
-        validate_statements(&function.body, &known)?;
+        validate_statements(&function.body, &known, &structs)?;
     }
     Ok(())
 }
 
-fn validate_statements(stmts: &[SirStatement], known: &HashSet<&str>) -> Result<(), &'static str> {
+fn validate_statements(
+    stmts: &[SirStatement],
+    known: &HashSet<&str>,
+    structs: &HashSet<&str>,
+) -> Result<(), &'static str> {
     for stmt in stmts {
         match stmt.peel() {
-            SirStatement::Let { value, .. } => validate_expr(value, known)?,
-            SirStatement::Expr(expr) => validate_expr(expr, known)?,
-            SirStatement::Return(Some(expr)) => validate_expr(expr, known)?,
+            SirStatement::Let { value, .. } => validate_expr(value, known, structs)?,
+            SirStatement::Expr(expr) => validate_expr(expr, known, structs)?,
+            SirStatement::Return(Some(expr)) => validate_expr(expr, known, structs)?,
             SirStatement::Return(None) => {}
             SirStatement::If {
                 condition,
                 then_block,
                 else_block,
             } => {
-                validate_expr(condition, known)?;
-                validate_statements(then_block, known)?;
+                validate_expr(condition, known, structs)?;
+                validate_statements(then_block, known, structs)?;
                 if let Some(else_block) = else_block {
-                    validate_statements(else_block, known)?;
+                    validate_statements(else_block, known, structs)?;
                 }
             }
             SirStatement::While { condition, body } => {
-                validate_expr(condition, known)?;
-                validate_statements(body, known)?;
+                validate_expr(condition, known, structs)?;
+                validate_statements(body, known, structs)?;
             }
-            SirStatement::Block(body) => validate_statements(body, known)?,
-            SirStatement::For { .. } => return Err("a for loop"),
-            SirStatement::Switch { .. } => return Err("a match statement"),
+            SirStatement::Block(body) => validate_statements(body, known, structs)?,
+            SirStatement::For { iterable, body, .. } => {
+                // A `for` over a range is `for i in a..b`; anything else has no
+                // counterpart here.
+                let SirExpr::BinOp {
+                    left,
+                    op: SirBinOp::Range,
+                    right,
+                } = iterable
+                else {
+                    return Err("a for loop over something that is not a range");
+                };
+                validate_expr(left, known, structs)?;
+                validate_expr(right, known, structs)?;
+                validate_statements(body, known, structs)?;
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                validate_expr(scrutinee, known, structs)?;
+                for (constant, body) in cases {
+                    validate_expr(constant, known, structs)?;
+                    validate_statements(body, known, structs)?;
+                }
+                if let Some(default) = default {
+                    validate_statements(default, known, structs)?;
+                }
+            }
             SirStatement::Break => return Err("break"),
             SirStatement::Continue => return Err("continue"),
             SirStatement::Spanned(inner, _) => {
-                validate_statements(std::slice::from_ref(inner.as_ref()), known)?
+                validate_statements(std::slice::from_ref(inner.as_ref()), known, structs)?
             }
         }
     }
     Ok(())
 }
 
-fn validate_expr(expr: &SirExpr, known: &HashSet<&str>) -> Result<(), &'static str> {
+fn validate_expr(
+    expr: &SirExpr,
+    known: &HashSet<&str>,
+    structs: &HashSet<&str>,
+) -> Result<(), &'static str> {
     match expr {
         SirExpr::Literal(lit) => match lit {
             SirLiteral::Int(_) | SirLiteral::Bool(_) | SirLiteral::String(_) => Ok(()),
@@ -143,50 +187,87 @@ fn validate_expr(expr: &SirExpr, known: &HashSet<&str>) -> Result<(), &'static s
             if matches!(op, SirBinOp::Range) {
                 return Err("a range");
             }
-            validate_expr(left, known)?;
-            validate_expr(right, known)
+            validate_expr(left, known, structs)?;
+            validate_expr(right, known, structs)
         }
-        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known),
+        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs),
         SirExpr::Call { callee, args } => {
             if callee == "print" || callee == "println" {
                 if args.len() != 1 {
                     return Err("a multi-argument print");
                 }
-            } else if !known.contains(callee.as_str()) {
+            } else if !known.contains(callee.as_str()) && !is_supported_builtin(callee) {
                 return Err("a builtin call");
             }
             for arg in args {
-                validate_expr(arg, known)?;
+                validate_expr(arg, known, structs)?;
             }
             Ok(())
         }
-        SirExpr::Assign { value, .. } => validate_expr(value, known),
-        SirExpr::Typed { expr, .. } => validate_expr(expr, known),
+        SirExpr::Assign { value, .. } => validate_expr(value, known, structs),
+        SirExpr::Typed { expr, .. } => validate_expr(expr, known, structs),
         SirExpr::If {
             condition,
             then_expr,
             else_expr,
         } => {
-            validate_expr(condition, known)?;
-            validate_expr(then_expr, known)?;
+            validate_expr(condition, known, structs)?;
+            validate_expr(then_expr, known, structs)?;
             match else_expr {
-                Some(else_expr) => validate_expr(else_expr, known),
+                Some(else_expr) => validate_expr(else_expr, known, structs),
                 None => Ok(()),
             }
         }
         SirExpr::Block(..) => Err("a block expression"),
-        SirExpr::Array(_) | SirExpr::Index { .. } | SirExpr::IndexAssign { .. } => Err("an array"),
+        SirExpr::Array(items) => {
+            for item in items {
+                validate_expr(item, known, structs)?;
+            }
+            Ok(())
+        }
+        SirExpr::Index { array, index } => {
+            validate_expr(array, known, structs)?;
+            validate_expr(index, known, structs)
+        }
+        SirExpr::IndexAssign {
+            array,
+            index,
+            value,
+        } => {
+            validate_expr(array, known, structs)?;
+            validate_expr(index, known, structs)?;
+            validate_expr(value, known, structs)
+        }
         SirExpr::StringSlice { .. } => Err("a string slice"),
-        SirExpr::Tuple { .. } => Err("a tuple"),
+        SirExpr::Tuple { name, items } => {
+            if !structs.contains(name.as_str()) {
+                return Err("a tuple");
+            }
+            for item in items {
+                validate_expr(item, known, structs)?;
+            }
+            Ok(())
+        }
         SirExpr::Closure { .. } | SirExpr::EnvAccess { .. } | SirExpr::CallValue { .. } => {
             Err("a closure")
         }
         SirExpr::SizeOf(_) => Err("sizeof"),
         SirExpr::Cast { .. } => Err("a cast"),
         SirExpr::AddressOf(_) | SirExpr::Deref(_) => Err("a reference"),
-        SirExpr::StructLiteral { .. }
-        | SirExpr::FieldAccess { .. }
-        | SirExpr::FieldAssign { .. } => Err("a struct"),
+        SirExpr::StructLiteral { name, fields } => {
+            if !structs.contains(name.as_str()) {
+                return Err("a struct");
+            }
+            for (_, value) in fields {
+                validate_expr(value, known, structs)?;
+            }
+            Ok(())
+        }
+        SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs),
+        SirExpr::FieldAssign { object, value, .. } => {
+            validate_expr(object, known, structs)?;
+            validate_expr(value, known, structs)
+        }
     }
 }
 
@@ -201,6 +282,8 @@ pub struct BloodBackend {
     local_types: HashMap<String, String>,
     /// Functions that can reach `print`, directly or through a call.
     printing: HashSet<String>,
+    /// Struct names the program declares, so a type name maps to itself.
+    structs: HashSet<String>,
 }
 
 impl BloodBackend {
@@ -211,6 +294,7 @@ impl BloodBackend {
             return_types: HashMap::new(),
             local_types: HashMap::new(),
             printing: HashSet::new(),
+            structs: HashSet::new(),
         }
     }
 
@@ -227,10 +311,25 @@ impl BloodBackend {
             })
             .collect();
         self.printing = printing_functions(program);
+        self.structs = program.structs.iter().map(|s| s.name.clone()).collect();
 
         self.output.push_str("namespace nova\n\n");
         self.output.push_str(PRELUDE);
         self.output.push('\n');
+
+        // User structs and the generated tuple structs (`NovaTuple_int_int`).
+        for structure in &program.structs {
+            let fields: Vec<String> = structure
+                .fields
+                .iter()
+                .map(|field| format!("    {}: {}", field.name, self.blood_type(&field.typ)))
+                .collect();
+            self.output.push_str(&format!(
+                "struct {} {{\n{}\n}}\n\n",
+                structure.name,
+                fields.join("\n")
+            ));
+        }
 
         let reachable = reachable_functions(program);
         for function in &program.functions {
@@ -263,7 +362,7 @@ impl BloodBackend {
         let params: Vec<String> = func
             .params
             .iter()
-            .map(|param| format!("{}: {}", param.name, blood_type(&param.typ)))
+            .map(|param| format!("{}: {}", param.name, self.blood_type(&param.typ)))
             .collect();
         let ret = func
             .return_type
@@ -272,7 +371,7 @@ impl BloodBackend {
         let signature_return = if is_void(&ret) {
             String::new()
         } else {
-            format!(" -> {}", blood_type(&ret))
+            format!(" -> {}", self.blood_type(&ret))
         };
         let effects = if self.printing.contains(&func.name) {
             EFFECTS
@@ -348,7 +447,7 @@ impl BloodBackend {
                 self.writeln(&format!(
                     "let {}: {} = {}",
                     name,
-                    blood_type(&declared),
+                    self.blood_type(&declared),
                     value_str
                 ));
             }
@@ -392,6 +491,51 @@ impl BloodBackend {
                 }
                 self.indent_level -= 1;
                 self.writeln("}");
+            }
+            SirStatement::For {
+                pattern,
+                iterable,
+                body,
+            } => {
+                // `validate` accepts only a range, so this is the only shape.
+                if let SirExpr::BinOp {
+                    left,
+                    op: SirBinOp::Range,
+                    right,
+                } = iterable
+                {
+                    let start = self.expr(left);
+                    let end = self.expr(right);
+                    self.writeln(&format!("for {} in {}..{} {{", pattern, start, end));
+                    self.indent_level += 1;
+                    for stmt in body {
+                        self.generate_statement(stmt);
+                    }
+                    self.indent_level -= 1;
+                    self.writeln("}");
+                }
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                // Blood has no C-style fallthrough; an if/else chain says the same.
+                let mut fallback: Vec<SirStatement> = default.clone().unwrap_or_default();
+                for (constant, body) in cases.iter().rev() {
+                    fallback = vec![SirStatement::If {
+                        condition: SirExpr::BinOp {
+                            left: Box::new(scrutinee.clone()),
+                            op: SirBinOp::Eq,
+                            right: Box::new(constant.clone()),
+                        },
+                        then_block: body.clone(),
+                        else_block: Some(fallback),
+                    }];
+                }
+                for stmt in &fallback {
+                    self.generate_statement(stmt);
+                }
             }
             SirStatement::Block(body) => {
                 self.writeln("{");
@@ -448,6 +592,58 @@ impl BloodBackend {
                     None => format!("if {} {{ {} }}", cond, then),
                 }
             }
+            SirExpr::Array(items) => {
+                // A one-line block expression: `Vec` has no literal form.
+                let mut parts: Vec<String> =
+                    vec!["let __nova_array = Vec.new<i64>()".to_string()];
+                for item in items {
+                    parts.push(format!("__nova_array.push({})", self.expr(item)));
+                }
+                parts.push("__nova_array".to_string());
+                format!("{{ {} }}", parts.join("; "))
+            }
+            SirExpr::Index { array, index } => {
+                format!("{}[{}]", self.expr(array), self.index_expr(index))
+            }
+            SirExpr::IndexAssign {
+                array,
+                index,
+                value,
+            } => format!(
+                "{}[{}] = {}",
+                self.expr(array),
+                self.index_expr(index),
+                self.expr(value)
+            ),
+            SirExpr::Tuple { name, items } => {
+                let fields: Vec<String> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| format!("_{}: {}", index, self.expr(item)))
+                    .collect();
+                format!("{} {{ {} }}", name, fields.join(", "))
+            }
+            SirExpr::StructLiteral { name, fields } => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(field, value)| format!("{}: {}", field, self.expr(value)))
+                    .collect();
+                format!("{} {{ {} }}", name, fields.join(", "))
+            }
+            SirExpr::FieldAccess { object, field, .. } => {
+                format!("({}).{}", self.expr(object), field)
+            }
+            SirExpr::FieldAssign {
+                object,
+                field,
+                value,
+                ..
+            } => format!(
+                "({}).{} = {}",
+                self.expr(object),
+                field,
+                self.expr(value)
+            ),
             _ => "()".to_string(),
         }
     }
@@ -487,6 +683,18 @@ impl BloodBackend {
             };
             return format!("{}({})?", helper, self.expr(arg));
         }
+        // `array_push` and `array_len` lower to these runtime names; a `Vec`
+        // method is the Blood form, and it needs no borrow convention.
+        if callee == "nova_array_push" {
+            if let [array, value] = args {
+                return format!("{}.push({})", self.expr(array), self.expr(value));
+            }
+        }
+        if callee == "nova_array_len" {
+            if let Some(array) = args.first() {
+                return format!("{}.len().to_i64()", self.expr(array));
+            }
+        }
         let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
         let call = format!("{}({})", safe_identifier(callee), values.join(", "));
         // `?` only on a call to a function that declares the effect pair.
@@ -504,6 +712,26 @@ impl BloodBackend {
             "string" | "String" | "str" => "string",
             "bool" => "bool",
             _ => "int",
+        }
+    }
+
+    /// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
+    fn blood_type(&self, typ: &str) -> String {
+        let base = typ.trim();
+        if is_array_type(base) {
+            return "Vec<i64>".to_string();
+        }
+        if self.structs.contains(base) {
+            return base.to_string();
+        }
+        blood_type_name(base)
+    }
+
+    /// A Blood index is a `u64`; NOVA's is an `int`.
+    fn index_expr(&self, index: &SirExpr) -> String {
+        match index {
+            SirExpr::Literal(SirLiteral::Int(n)) => n.to_string(),
+            other => format!("{}.to_u64()", self.expr(other)),
         }
     }
 
@@ -554,6 +782,11 @@ impl BloodBackend {
             SirExpr::Typed { typ, .. } => typ.clone(),
             SirExpr::If { then_expr, .. } => self.infer_type(then_expr),
             SirExpr::Assign { value, .. } => self.infer_type(value),
+            SirExpr::Array(_) => "int[]".to_string(),
+            SirExpr::Tuple { name, .. } | SirExpr::StructLiteral { name, .. } => name.clone(),
+            SirExpr::FieldAccess { .. }
+            | SirExpr::Index { .. }
+            | SirExpr::IndexAssign { .. } => "int".to_string(),
             _ => "int".to_string(),
         }
     }
@@ -578,15 +811,8 @@ fn is_int(typ: &str) -> bool {
     matches!(typ, "int" | "i32" | "i64")
 }
 
-fn is_supported_scalar(typ: &str) -> bool {
-    matches!(
-        typ,
-        "int" | "i32" | "i64" | "bool" | "string" | "String" | "str" | "void" | "()"
-    )
-}
-
-/// The Blood type for a NOVA type name.
-fn blood_type(typ: &str) -> &'static str {
+/// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
+fn blood_type_name(typ: &str) -> String {
     match typ.trim() {
         "int" | "i32" | "i64" => "i64",
         "bool" => "bool",
@@ -594,6 +820,33 @@ fn blood_type(typ: &str) -> &'static str {
         "void" | "()" => "()",
         _ => "i64",
     }
+    .to_string()
+}
+
+fn is_array_type(typ: &str) -> bool {
+    let base = typ.trim();
+    base.contains('[') || base.eq_ignore_ascii_case("array")
+}
+
+/// A builtin call this backend has an inline form for.
+fn is_supported_builtin(callee: &str) -> bool {
+    matches!(callee, "nova_array_push" | "nova_array_len")
+}
+
+/// A parameter or return type this backend can spell. An array is not one: it
+/// is a borrow convention Blood makes explicit, and that is its own batch.
+fn is_supported_type(typ: &str, structs: &HashSet<&str>) -> bool {
+    let base = typ.trim();
+    if is_array_type(base) {
+        return false;
+    }
+    if structs.contains(base) {
+        return true;
+    }
+    matches!(
+        base,
+        "int" | "i32" | "i64" | "bool" | "string" | "String" | "str" | "void" | "()"
+    )
 }
 
 fn binary_op(op: &SirBinOp) -> &'static str {
@@ -928,18 +1181,98 @@ mod tests {
     }
 
     #[test]
-    fn validate_refuses_what_the_subset_cannot_express() {
-        let array = program(vec![function(
+    fn an_array_literal_is_a_vec_block_expression() {
+        let source = program(vec![function(
             "main",
-            "void",
-            vec![SirStatement::Let {
-                name: "xs".to_string(),
-                typ: None,
-                value: SirExpr::Array(vec![SirExpr::Literal(SirLiteral::Int(1))]),
-            }],
+            "int",
+            vec![
+                SirStatement::Let {
+                    name: "values".to_string(),
+                    typ: None,
+                    value: SirExpr::Array(vec![
+                        SirExpr::Literal(SirLiteral::Int(1)),
+                        SirExpr::Literal(SirLiteral::Int(2)),
+                    ]),
+                },
+                SirStatement::Expr(SirExpr::Call {
+                    callee: "nova_array_push".to_string(),
+                    args: vec![
+                        SirExpr::Var("values".to_string()),
+                        SirExpr::Literal(SirLiteral::Int(3)),
+                    ],
+                }),
+                SirStatement::Expr(SirExpr::Call {
+                    callee: "print".to_string(),
+                    args: vec![SirExpr::Call {
+                        callee: "nova_array_len".to_string(),
+                        args: vec![SirExpr::Var("values".to_string())],
+                    }],
+                }),
+                SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+            ],
         )]);
-        assert_eq!(validate(&array), Err("an array"));
 
+        let code = BloodBackend::new().generate(&source);
+        assert!(code.contains("let values: Vec<i64> = { let __nova_array = Vec.new<i64>(); __nova_array.push(1); __nova_array.push(2); __nova_array }"), "{code}");
+        assert!(code.contains("values.push(3)"), "{code}");
+        assert!(code.contains("__nova_print_int(values.len().to_i64())?"), "{code}");
+    }
+
+    #[test]
+    fn a_struct_is_a_struct_and_a_field_is_a_field() {
+        let source = SirProgram {
+            functions: vec![function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Let {
+                        name: "p".to_string(),
+                        typ: None,
+                        value: SirExpr::StructLiteral {
+                            name: "Point".to_string(),
+                            fields: vec![
+                                ("x".to_string(), SirExpr::Literal(SirLiteral::Int(3))),
+                                ("y".to_string(), SirExpr::Literal(SirLiteral::Int(4))),
+                            ],
+                        },
+                    },
+                    SirStatement::Expr(SirExpr::FieldAssign {
+                        object: Box::new(SirExpr::Var("p".to_string())),
+                        field: "y".to_string(),
+                        value: SirExpr::FieldAccess {
+                            object: Box::new(SirExpr::Var("p".to_string())),
+                            field: "y".to_string(),
+                            struct_type: "Point".to_string(),
+                        },
+                        struct_type: "Point".to_string(),
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            )],
+            globals: vec![],
+            structs: vec![SirStruct {
+                name: "Point".to_string(),
+                fields: vec![
+                    SirStructField {
+                        name: "x".to_string(),
+                        typ: "int".to_string(),
+                    },
+                    SirStructField {
+                        name: "y".to_string(),
+                        typ: "int".to_string(),
+                    },
+                ],
+            }],
+        };
+
+        let code = BloodBackend::new().generate(&source);
+        assert!(code.contains("struct Point {\n    x: i64\n    y: i64\n}"), "{code}");
+        assert!(code.contains("Point { x: 3, y: 4 }"), "{code}");
+        assert!(code.contains("(p).y = (p).y"), "{code}");
+    }
+
+    #[test]
+    fn validate_refuses_what_the_subset_cannot_express() {
         let float = program(vec![function(
             "main",
             "void",
@@ -947,20 +1280,32 @@ mod tests {
         )]);
         assert_eq!(validate(&float), Err("a float"));
 
+        // A `for` over something that is not a range has no Blood counterpart.
         let loop_ = program(vec![function(
             "main",
             "void",
             vec![SirStatement::For {
                 pattern: "i".to_string(),
-                iterable: SirExpr::BinOp {
-                    left: Box::new(SirExpr::Literal(SirLiteral::Int(0))),
-                    op: SirBinOp::Range,
-                    right: Box::new(SirExpr::Literal(SirLiteral::Int(5))),
-                },
+                iterable: SirExpr::Var("items".to_string()),
                 body: vec![],
             }],
         )]);
-        assert_eq!(validate(&loop_), Err("a for loop"));
+        assert_eq!(validate(&loop_), Err("a for loop over something that is not a range"));
+
+        // An array is supported as a local; as a parameter it is a borrow
+        // convention Blood makes explicit, which is its own batch.
+        let array_param = program(vec![SirFunction {
+            name: "sum".to_string(),
+            params: vec![SirParam {
+                name: "xs".to_string(),
+                typ: "int[]".to_string(),
+            }],
+            return_type: Some("int".to_string()),
+            body: vec![],
+            span: Span::default(),
+            env_type: None,
+        }]);
+        assert_eq!(validate(&array_param), Err("a parameter of this type"));
     }
 
     #[test]

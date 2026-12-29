@@ -36,7 +36,7 @@ the code and a CI run, and the run is named where it matters.
 | C runtime shim | ✅ `compiler/src/runtime.rs`, embedded in the binary | runtime + end-to-end tests |
 | CLI | ✅ `emit` / `build` / `run` / `doctor` / `test --parity` | end-to-end tests |
 | JS / Rust / WASM backends | ⚠️ exercised subset; C is the reference | `tests/parity/` in CI |
-| Blood backend (new, Stage 8) | 🟡 B1: `backends/blood` emits a subset, `validate` refuses the rest by name, `blood check` in `blood.yml` | `blood.yml`, backend unit tests |
+| Blood backend (new, Stage 8) | 🟡 B1–B3: `backends/blood` emits ints, bools, strings, print, arithmetic, if, while, functions, recursion, structs, tuples, range-for, match, local `int` arrays; `validate` refuses the rest by name; `blood check` in `blood.yml` | `blood.yml`, backend unit tests |
 | Runtime crate | ❌ deleted 2026-11-26 (ADR 0021) — nothing depended on it; generated C links the shim in `compiler/src/runtime.rs` | ADR 0021 |
 | Standard library | ⚠️ 4 modules, **249 of 249 functions usable** — the table is generated, not typed; a `[float]` array is still `NovaArray` of `int` (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |
@@ -44,7 +44,7 @@ the code and a CI run, and the run is named where it matters.
 | Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
-| **Test suite** | **351 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
+| **Test suite** | **353 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
 
 ---
 
@@ -413,7 +413,7 @@ slot**, so the emitter writes annotations the Rust backend does not.
 | B0 | Reconcile this file's stale rows against `CHANGELOG` 0.8.1–0.8.4: the debugger's `print <name>` is done, the runtime crate is deleted, the stdlib count | the status table matches `docs/status.json` and the changelog |
 | B1 | `backends/blood` crate — `BloodBackend::generate`, `validate`, `--target blood`, a `doctor` row — subset: int/bool/str, `print`, arithmetic, `if`, `while`, functions, recursion | `blood check` passes on `examples/hello.nova` and `examples/fibonacci.nova` in CI |
 | B2 | `blood.yml` job: download blood 0.0.26 linux-x86_64, verify SHA-256, emit, `blood build`, run, diff stdout against the C reference | a parity row in CI for the B1 subset |
-| B3 | arrays, structs, tuples, globals (`static`), `match`, range-`for` | each either parities or is named in `validate`'s refusal |
+| B3 | arrays, structs, tuples, globals (`static`), `match`, range-`for` | ✅ arrays as locals, structs, tuples, `match`, range-`for`; a global is refused — a Blood top-level `let` is a `const`, so there is nothing to emit |
 | B4 | closures and floats — the two constructs the Rust backend needed the most machinery for (`Rc<dyn Fn>` environments, `print_float`) | parity on `tests/parity/closures.nova`, `floats.nova`, `float_struct.nova` |
 | B5 | docs: `BACKEND_API.md` (five targets), `COMPATIBILITY.md`, the README badge, `CHANGELOG`, ADR 0024 pinning the Blood version | `tools/docs-check.py` passes |
 

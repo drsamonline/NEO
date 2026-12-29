@@ -13,9 +13,10 @@ backend accepts. A Blood release that changes the syntax is a commit to this cra
 nova-compiler emit examples/fibonacci.nova --target blood > main.blood
 ```
 
-**The subset is B1 and nothing more:** `int`, `bool` and `string` values, `print`,
-arithmetic, `if`, `while`, functions and recursion. Everything else is refused by
-`validate`, by name, and the list is in `COMPATIBILITY.md`.
+**The subset is B1–B3 and nothing more:** `int`, `bool` and `string` values, `print`,
+arithmetic, `if`, `while`, functions, recursion, structs and tuples, `for` over a
+range, `match`, and `int` arrays as locals. Everything else is refused by `validate`,
+by name, and the list is in `COMPATIBILITY.md`.
 
 Two Blood facts shape the emitter:
 
@@ -29,6 +30,11 @@ Two Blood facts shape the emitter:
 `main` returns `()` or a `u8` exit status in Blood, so NOVA's `main` becomes
 `__nova_main` and a generated `pub fn main() -> u8` calls it and converts with
 `.to_u8()`.
+
+Three more facts the later constructs rest on: an array is a `Vec<i64>` with no literal
+form, so `[1, 2]` is a one-line block expression that builds one; an index is a `u64`,
+so a NOVA `int` index is written `.to_u64()`; and a top-level `let` is a `const`, so a
+mutable global is refused.
 
 ## Checking the output without a Blood toolchain
 

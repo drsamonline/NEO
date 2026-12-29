@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend, B3: structs, tuples, `for` over a range, `match` and `int` arrays as
+  locals.** An array is a `Vec<i64>` and has no literal form, so `[1, 2]` emits a one-line
+  block expression; `array_push`/`array_len` lower to `.push()` and `.len().to_i64()`; an
+  index is a `u64`, so a NOVA `int` index is written `.to_u64()`. `match` becomes an
+  if/else chain, structs and the generated `NovaTuple_*` types become Blood structs.
+  Still refused: a global (a Blood top-level `let` is a `const`), a closure, a float, and
+  an array parameter — a Blood parameter is a borrow convention, its own batch.
 - **A fifth target: `--target blood`.** `backends/blood` emits one Blood source file from SIR
   for `anomalyco/blood` v0.0.26 (MIT, pre-alpha). The B1 subset is ints, bools, strings,
   `print`, arithmetic, `if`, `while`, functions and recursion; everything else is refused by
