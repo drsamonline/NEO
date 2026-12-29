@@ -85,8 +85,11 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
     let Some(reachable) = reachable_functions(program) else {
         return Ok(());
     };
-    if !program.globals.is_empty() {
-        // Blood has no mutable top-level value: a top-level `let` is a `const`.
+    // Blood has no mutable top-level value: a top-level `let` is a `const`. Only
+    // a global a reachable function actually touches is a refusal — a `use core;`
+    // program pulls in the whole module, globals included, and none of them may
+    // be used.
+    if !program.globals.is_empty() && references_global(program, &reachable) {
         return Err("a global variable");
     }
     let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
@@ -910,6 +913,155 @@ impl BloodBackend {
     }
 }
 
+/// Does a reachable function name a global?
+fn references_global(program: &SirProgram, reachable: &HashSet<String>) -> bool {
+    let globals: HashSet<&str> = program.globals.iter().map(|g| g.name.as_str()).collect();
+    let mut names = HashSet::new();
+    for function in &program.functions {
+        if reachable.contains(&function.name) {
+            collect_names(&function.body, &mut names);
+        }
+    }
+    names.iter().any(|name| globals.contains(name.as_str()))
+}
+
+fn collect_names(stmts: &[SirStatement], names: &mut HashSet<String>) {
+    for stmt in stmts {
+        match stmt.peel() {
+            SirStatement::Let { value, .. } => collect_names_expr(value, names),
+            SirStatement::Expr(expr) => collect_names_expr(expr, names),
+            SirStatement::Return(Some(expr)) => collect_names_expr(expr, names),
+            SirStatement::Return(None) => {}
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                collect_names_expr(condition, names);
+                collect_names(then_block, names);
+                if let Some(else_block) = else_block {
+                    collect_names(else_block, names);
+                }
+            }
+            SirStatement::While { condition, body } => {
+                collect_names_expr(condition, names);
+                collect_names(body, names);
+            }
+            SirStatement::For { iterable, body, .. } => {
+                collect_names_expr(iterable, names);
+                collect_names(body, names);
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                collect_names_expr(scrutinee, names);
+                for (constant, body) in cases {
+                    collect_names_expr(constant, names);
+                    collect_names(body, names);
+                }
+                if let Some(default) = default {
+                    collect_names(default, names);
+                }
+            }
+            SirStatement::Block(body) => collect_names(body, names),
+            SirStatement::Break | SirStatement::Continue => {}
+            SirStatement::Spanned(inner, _) => {
+                collect_names(std::slice::from_ref(inner.as_ref()), names)
+            }
+        }
+    }
+}
+
+fn collect_names_expr(expr: &SirExpr, names: &mut HashSet<String>) {
+    match expr {
+        SirExpr::Var(name) => {
+            names.insert(name.clone());
+        }
+        SirExpr::Assign { target, value } => {
+            names.insert(target.clone());
+            collect_names_expr(value, names);
+        }
+        SirExpr::BinOp { left, right, .. } => {
+            collect_names_expr(left, names);
+            collect_names_expr(right, names);
+        }
+        SirExpr::UnaryOp { operand, .. } => collect_names_expr(operand, names),
+        SirExpr::Typed { expr, .. }
+        | SirExpr::Cast { value: expr, .. }
+        | SirExpr::AddressOf(expr)
+        | SirExpr::Deref(expr) => collect_names_expr(expr, names),
+        SirExpr::Call { args, .. } => {
+            for arg in args {
+                collect_names_expr(arg, names);
+            }
+        }
+        SirExpr::If {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            collect_names_expr(condition, names);
+            collect_names_expr(then_expr, names);
+            if let Some(else_expr) = else_expr {
+                collect_names_expr(else_expr, names);
+            }
+        }
+        SirExpr::Block(stmts, tail) => {
+            collect_names(stmts, names);
+            if let Some(tail) = tail {
+                collect_names_expr(tail, names);
+            }
+        }
+        SirExpr::Array(items) | SirExpr::Tuple { items, .. } => {
+            for item in items {
+                collect_names_expr(item, names);
+            }
+        }
+        SirExpr::Index { array, index } => {
+            collect_names_expr(array, names);
+            collect_names_expr(index, names);
+        }
+        SirExpr::IndexAssign {
+            array,
+            index,
+            value,
+        } => {
+            collect_names_expr(array, names);
+            collect_names_expr(index, names);
+            collect_names_expr(value, names);
+        }
+        SirExpr::StringSlice { value, start, end } => {
+            collect_names_expr(value, names);
+            collect_names_expr(start, names);
+            collect_names_expr(end, names);
+        }
+        SirExpr::FieldAssign { object, value, .. } => {
+            collect_names_expr(object, names);
+            collect_names_expr(value, names);
+        }
+        SirExpr::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                collect_names_expr(value, names);
+            }
+        }
+        SirExpr::FieldAccess { object, .. } => collect_names_expr(object, names),
+        SirExpr::Closure { env, .. } => {
+            if let Some(env) = env {
+                collect_names_expr(env, names);
+            }
+        }
+        SirExpr::CallValue { callee, args, .. } => {
+            collect_names_expr(callee, names);
+            for arg in args {
+                collect_names_expr(arg, names);
+            }
+        }
+        SirExpr::Literal(_) | SirExpr::EnvAccess { .. } | SirExpr::SizeOf(_) => {}
+    }
+}
+
 fn is_entry(name: &str) -> bool {
     name == "main" || name == "__main"
 }
@@ -1638,6 +1790,29 @@ mod tests {
         // integer literal, so a whole number is written `2.0`.
         assert!(code.contains("let x: f64 = 2.0"), "{code}");
         assert!(code.contains("__nova_print_float((x * 1.5))?"), "{code}");
+    }
+
+    #[test]
+    fn a_global_is_refused_only_when_a_reachable_function_touches_it() {
+        let with_global = |body: Vec<SirStatement>| SirProgram {
+            functions: vec![function("main", "void", body)],
+            globals: vec![SirGlobal {
+                name: "counter".to_string(),
+                typ: "int".to_string(),
+                init_value: None,
+            }],
+            structs: vec![],
+        };
+
+        // Unused: a `use core;` program pulls in the whole module, globals included.
+        let untouched = with_global(vec![]);
+        assert_eq!(validate(&untouched), Ok(()));
+
+        let touched = with_global(vec![SirStatement::Expr(SirExpr::Assign {
+            target: "counter".to_string(),
+            value: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+        })]);
+        assert_eq!(validate(&touched), Err("a global variable"));
     }
 
     #[test]
