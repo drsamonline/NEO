@@ -2,7 +2,7 @@
 
 NOVA is a statically-typed, compiled systems language. Its compiler lowers source
 through a semantic pipeline — lexer, parser, semantic analyser, SIR and lowerer —
-to four backends: C, JavaScript, Rust and WebAssembly.
+to five backends: C, JavaScript, Rust, WebAssembly and Blood.
 
 Current stage: **Phase 1 complete, Phase 3 partial, Phase 4 in progress**. The
 [development plan](../DEV_PLAN.md) is authoritative; where this site and the plan

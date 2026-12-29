@@ -58,6 +58,7 @@ about a decision are about a reading of it that nobody chose.
 | [0022](0022-result-type.md) | `Result<T, E>` — sugar over the enum that already existed | accepted |
 | [0023](0023-print-variable.md) | `print <name>` — the DWARF model is dead weight, and the information is already in the binary | accepted (C, then A: works) |
 | [0024](0024-closure-parameter-inference.md) | closure parameter types — inferred from the body when it says so, refused when it does not | accepted (C and A) |
+| [0025](0025-blood-backend.md) | a fifth backend for Blood — pinned by version, bounded by a subset, `blood check` as the acceptance check | accepted |
 
 ## Writing one
 

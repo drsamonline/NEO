@@ -12,7 +12,7 @@ Because each of those already has a mature compiler and runtime. NOVA's job is t
 decide what a program means; LLVM's or `rustc`'s job is to make it fast on a
 particular chip. C is the reference target and the only one `build`/`run` can link.
 
-The cost is real: four backends is four times the surface to keep honest, and the
+The cost is real: five backends is five times the surface to keep honest, and the
 project is honest that three of them run a subset. `test --parity` exists because of
 that cost.
 

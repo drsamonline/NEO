@@ -7,7 +7,7 @@
     "compiler_src": 15343,
     "workspace": 36629
   },
-  "adrs": 24,
+  "adrs": 25,
   "gates": [
     "architecture",
     "backend-limits",
