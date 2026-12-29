@@ -59,8 +59,10 @@ function that mutates it is mutated too.
 
 1. `blood check` over `examples/` and `tests/parity/` — 11 programs check, 5 are refused by name
    and counted as held.
-2. `blood build`, run, and diff stdout and exit status against the C reference — all five
-   examples the backend accepts agree.
+2. `blood build`, run, and diff stdout and exit status against the C reference — ten of the
+   twelve programs agree. The two that print a float are type-checked and skipped:
+   `std.text.show` is Blood's formatter, not `printf("%g")` (`1000000.0` is `1000000`
+   there and `1e+06` in C).
 
 `print` ends a line, so the helpers write the newline too; the parity run is what noticed it
 was missing.

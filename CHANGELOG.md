@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: stdout parity over the parity corpus.** The comparison now covers
+  `tests/parity/` as well as `examples/`: ten programs agree with the C reference on stdout
+  and exit status. The two that print a float are type-checked and skipped, with the reason
+  printed — `std.text.show` is not `printf("%g")`.
 - **Blood backend: block expressions.** `{ let y = 3; y + 4 }` is a one-line Blood block
   expression. A block whose statements include control flow is refused by name — it would
   need the multi-line emitter, and half-emitting it is worse than saying no.

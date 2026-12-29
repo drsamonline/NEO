@@ -427,9 +427,10 @@ pinned by SHA-256, and a version bump is its own commit.
 prints what the C reference prints, and everything else is refused by name.
 
 **Where parity runs.** In `blood.yml`, not in `test --parity`: the harness compares the
-four reference targets, and a refusal there reads as INCOMPLETE. Eleven programs pass
-`blood check` (five examples, six parity programs), five are refused by name, and the five
-examples agree with the C reference on stdout and exit status.
+four reference targets, and a refusal there reads as INCOMPLETE. Twelve programs pass
+`blood check` (five examples, seven parity programs), four are refused by name, and ten of
+them agree with the C reference on stdout and exit status. The two that print a float are
+type-checked and not compared: `std.text.show` is not `printf("%g")`.
 
 ---
 
