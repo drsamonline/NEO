@@ -608,7 +608,7 @@ impl BloodBackend {
         if let Some(env_type) = &func.env_type {
             params.push(format!("__env: {}", self.blood_type(env_type)));
         }
-        params.extend(func
+        let declared: Vec<String> = func
             .params
             .iter()
             .enumerate()
@@ -626,6 +626,7 @@ impl BloodBackend {
                 )
             })
             .collect();
+        params.extend(declared);
         let ret = func
             .return_type
             .clone()
