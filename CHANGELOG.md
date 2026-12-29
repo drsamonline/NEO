@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- **Stage 8: a Blood backend, planned.** `DEV_PLAN.md` gains the plan for a fifth target — Anomaly's
+  Blood 0.0.26 (MIT, pre-alpha) — with the release pinned by SHA-256, the six constructs checked
+  against `blood check` before any code was written, and batches B0–B5 each with a done-when.
+  No crate exists yet.
 
 ## [0.8.4] - 2026-11-29
 

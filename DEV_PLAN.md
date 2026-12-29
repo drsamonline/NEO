@@ -36,6 +36,7 @@ the code and a CI run, and the run is named where it matters.
 | C runtime shim | ✅ `compiler/src/runtime.rs`, embedded in the binary | runtime + end-to-end tests |
 | CLI | ✅ `emit` / `build` / `run` / `doctor` / `test --parity` | end-to-end tests |
 | JS / Rust / WASM backends | ⚠️ exercised subset; C is the reference | `tests/parity/` in CI |
+| Blood backend (new, Stage 8) | ⬜ plan only — no crate yet | this file, Stage 8 |
 | Runtime crate | ✅ compiles and tests; **not linked to generated C** | 33 runtime tests |
 | Standard library | ⚠️ 4 modules, **211 of 249 functions usable** — the other 38 call a builtin the compiler does not implement; `core`, `io` and `math` compile, and **`math`'s float-array functions return wrong answers** (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |
@@ -373,6 +374,60 @@ permanent "ongoing".
 
 ---
 
+### Stage 8 — A Blood backend (new, 2026-12-29)
+
+This is a deliberate exception to "Stop adding backends", asked for on 2026-12-29.
+The reason is reach, not completeness: Blood is a new systems language whose
+compiler is public and runnable (`blood check`, `blood test --engine vm`), so a
+fifth target is the cheapest way to put NOVA in front of a language that did not
+exist last month. The exception is bounded by the same rule as every other
+backend: it starts as a **subset with a real `validate`**, and it never emits a
+placeholder.
+
+**What Blood is, as of this plan.** `anomalyco/blood`, MIT, by Anomaly (the
+OpenCode company). v0.0.26, published 2026-12-28. Pre-alpha: no backward
+compatibility before 1.0, and breaking changes between patch releases (0.0.23 to
+0.0.24 shipped 135 migration rules). Pin the version and the archive SHA-256 in
+the workflow; a backend against a moving language is a backend with a date on it.
+
+**What was checked before any code was written** (2026-12-29, blood 0.0.26,
+linux-x86_64, SHA-256 `48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6`):
+
+| NOVA construct | Blood form | Checked by |
+|---|---|---|
+| `print(s)` | `std.sys.Stdio.write_out(std.bytes.of_str(s))?` inside a fn with `needs { std.sys.Stdio } fails { std.sys.IoError }` | `blood check` |
+| `print(n)` | `std.text.show(n)` then `write_out` | `blood check` |
+| `let` and assignment | `let x: i64 = 0` — **`let mut` was removed**; locals are mutable until borrowed | `blood check` |
+| `fn`, recursion, `if`/`else`, `while` | same shapes | `blood check`, `blood test --engine vm` |
+| `struct` and its literal | `struct Point { x: i64, y: i64 }`, `Point { x: 3, y: 4 }` | `blood check` |
+| growable array | `Vec.new<i64>()`, `.push(x)`, `.len()->u64` | `blood check` |
+
+Two facts shape the emitter: **every generated function that can reach `print`
+carries the effect clauses**, and **an integer literal needs a type from its
+slot**, so the emitter writes annotations the Rust backend does not.
+
+**Batches** (each is one commit, one CI run, one line here when it is done):
+
+| Batch | What | Done when |
+|---|---|---|
+| B0 | Reconcile this file's stale rows against `CHANGELOG` 0.8.1–0.8.4: the debugger's `print <name>` is done, the runtime crate is deleted, the stdlib count | the status table matches `docs/status.json` and the changelog |
+| B1 | `backends/blood` crate — `BloodBackend::generate`, `validate`, `--target blood`, a `doctor` row — subset: int/bool/str, `print`, arithmetic, `if`, `while`, functions, recursion | `blood check` passes on `examples/hello.nova` and `examples/fibonacci.nova` in CI |
+| B2 | `blood.yml` job: download blood 0.0.26 linux-x86_64, verify SHA-256, emit, `blood build`, run, diff stdout against the C reference | a parity row in CI for the B1 subset |
+| B3 | arrays, structs, tuples, globals (`static`), `match`, range-`for` | each either parities or is named in `validate`'s refusal |
+| B4 | closures and floats — the two constructs the Rust backend needed the most machinery for (`Rc<dyn Fn>` environments, `print_float`) | parity on `tests/parity/closures.nova`, `floats.nova`, `float_struct.nova` |
+| B5 | docs: `BACKEND_API.md` (five targets), `COMPATIBILITY.md`, the README badge, `CHANGELOG`, ADR 0024 pinning the Blood version | `tools/docs-check.py` passes |
+
+**Risks, written down.** Blood has no stable ABI and no backward-compatibility
+promise: a Blood release can break the emitter with no notice. Closure support in
+Blood is unverified — B4 may end in a `validate` refusal rather than a lowering,
+and that is an acceptable end for it. The CI job downloads a 144 MB archive; it is
+pinned by SHA-256, and a version bump is its own commit.
+
+**Done when:** every program in `tests/parity/` that the Blood backend accepts
+prints what the C reference prints, and everything else is refused by name.
+
+---
+
 ## Upstream: what fills each gap
 
 The gaps below are not novel. Every one has a maintained upstream answer, and the
@@ -404,7 +459,8 @@ plan should borrow rather than invent.
 
 - **Stop adding backends.** Four is already more than can be kept equal. C is the
   reference; the other three should be *provably* equal on the supported subset
-  before any of them grows.
+  before any of them grows. Stage 8 is the one exception, recorded there with its
+  reason and its bounds.
 - **Stop estimating line counts.** They were wrong by 2.5× in the README and by
   more in `MILESTONES.md`. Generate them.
 - **Stop maintaining a bespoke release workflow** once `dist` is in.
