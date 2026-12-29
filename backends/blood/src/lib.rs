@@ -522,9 +522,17 @@ impl BloodBackend {
     fn generate_statement(&mut self, stmt: &SirStatement) {
         match stmt.peel() {
             SirStatement::Let { name, typ, value } => {
-                let declared = typ
-                    .clone()
-                    .unwrap_or_else(|| self.infer_type(value));
+                // A tuple literal carries its generated struct name even when the
+                // binding's recorded type says `int` — the same thing the Rust
+                // backend had to read out of the SIR.
+                let peeled = match value {
+                    SirExpr::Typed { expr, .. } => expr.as_ref(),
+                    other => other,
+                };
+                let declared = match peeled {
+                    SirExpr::Tuple { name, .. } => name.clone(),
+                    _ => typ.clone().unwrap_or_else(|| self.infer_type(value)),
+                };
                 let value_str = self.expr(value);
                 self.local_types.insert(name.clone(), declared.clone());
                 self.writeln(&format!(
