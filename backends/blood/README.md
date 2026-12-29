@@ -35,7 +35,14 @@ Two Blood facts shape the emitter:
 Three more facts the later constructs rest on: an array is a `Vec<i64>` with no literal
 form, so `[1, 2]` is a one-line block expression that builds one; an index is a `u64`,
 so a NOVA `int` index is written `.to_u64()`; and a top-level `let` is a `const`, so a
-mutable global is refused.
+global is not a value.
+
+**A global is a stateful service.** Blood has no mutable top-level value and a `const`
+cannot hold interior mutability, so the emitter writes `service __NovaGlobals` with a
+`get_<name>`/`set_<name>` pair per global, a `layer __NovaGlobals.Live` holding one
+`std.sync.Shared<std.sync.Mutex<i64>>` per global, `needs { __NovaGlobals }` on every
+function that touches one (transitively), and `provide { __NovaGlobals.Live }` around
+`main`'s body. Only `int` globals: the state is one `i64`.
 
 **A float is an `f64`, and a whole number keeps its point.** Blood has no literal suffix
 and no `as`, and `2` in a float slot is still an integer literal (`untyped_literal`), so

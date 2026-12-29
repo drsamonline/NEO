@@ -133,7 +133,11 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
     // program pulls in the whole module, globals included, and none of them may
     // be used.
     if !program.globals.is_empty() && references_global(program, &reachable) {
-        return Err("a global variable");
+        // A global is a stateful service whose state is one `i64` per global, so
+        // a global of any other type has no representation here.
+        if program.globals.iter().any(|g| !is_int(&g.typ)) {
+            return Err("a global variable");
+        }
     }
     let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
     let structs: HashSet<&str> = program.structs.iter().map(|s| s.name.as_str()).collect();
@@ -421,6 +425,9 @@ pub struct BloodBackend {
     structs: HashSet<String>,
     /// Per function, the parameters an array is mutated through.
     mut_params: HashMap<String, HashSet<usize>>,
+    /// Global names, and the functions that touch one (directly or by calling one).
+    globals: HashSet<String>,
+    uses_globals: HashSet<String>,
 }
 
 impl BloodBackend {
@@ -433,6 +440,8 @@ impl BloodBackend {
             printing: HashSet::new(),
             structs: HashSet::new(),
             mut_params: HashMap::new(),
+            globals: HashSet::new(),
+            uses_globals: HashSet::new(),
         }
     }
 
@@ -451,10 +460,20 @@ impl BloodBackend {
         self.printing = printing_functions(program);
         self.structs = program.structs.iter().map(|s| s.name.clone()).collect();
         self.mut_params = mutated_params(program);
+        self.globals = program.globals.iter().map(|g| g.name.clone()).collect();
+        self.uses_globals = global_functions(program);
 
         self.output.push_str("namespace nova\n\n");
         self.output.push_str(PRELUDE);
         self.output.push('\n');
+
+        // A global is a stateful service: Blood has no mutable top-level value,
+        // and a `const` cannot hold interior mutability. The layer keeps one
+        // mutex-guarded `i64` per global; `main` provides it.
+        if !self.globals.is_empty() {
+            self.output.push_str(&self.global_service(program));
+            self.output.push('\n');
+        }
 
         // User structs and the generated tuple structs (`NovaTuple_int_int`).
         for structure in &program.structs {
@@ -525,11 +544,7 @@ impl BloodBackend {
         } else {
             format!(" -> {}", self.blood_type(&ret))
         };
-        let effects = if self.printing.contains(&func.name) {
-            EFFECTS
-        } else {
-            ""
-        };
+        let effects = self.effects_for(&func.name);
 
         self.writeln(&format!(
             "fn {}({}){}{} {{",
@@ -567,25 +582,100 @@ impl BloodBackend {
             .return_type
             .clone()
             .unwrap_or_else(|| "void".to_string());
-        let effects = if self.printing.contains(&entry.name) {
-            EFFECTS
-        } else {
-            ""
-        };
+        // `main` provides the globals layer itself, so it leaves that service out
+        // of its own `needs` row.
+        let effects = self.effects_for_entry(&entry.name);
         let call = if self.printing.contains(&entry.name) {
             "__nova_main()?"
         } else {
             "__nova_main()"
         };
-
-        if is_void(&ret) {
-            self.writeln(&format!("pub fn main(){} {{", effects));
-            self.writeln(&format!("    {}", call));
+        let value = if is_void(&ret) {
+            call.to_string()
         } else {
-            self.writeln(&format!("pub fn main() -> u8{} {{", effects));
-            self.writeln(&format!("    {}.to_u8()", call));
+            format!("{}.to_u8()", call)
+        };
+        let signature = if is_void(&ret) {
+            format!("pub fn main(){} {{", effects)
+        } else {
+            format!("pub fn main() -> u8{} {{", effects)
+        };
+        self.writeln(&signature);
+        if self.uses_globals.contains(&entry.name) {
+            self.writeln("    provide { __NovaGlobals.Live } {");
+            self.writeln(&format!("        {}", value));
+            self.writeln("    }");
+        } else {
+            self.writeln(&format!("    {}", value));
         }
         self.writeln("}");
+    }
+
+    /// The effect clauses a function carries: `print` needs `std.sys.Stdio` and
+    /// can fail with `IoError`; a global needs the `__NovaGlobals` service.
+    fn effects_for(&self, name: &str) -> String {
+        let prints = self.printing.contains(name);
+        let globals = self.uses_globals.contains(name);
+        if !prints && !globals {
+            return String::new();
+        }
+        let mut needs: Vec<&str> = Vec::new();
+        if prints {
+            needs.push("std.sys.Stdio");
+        }
+        if globals {
+            needs.push("__NovaGlobals");
+        }
+        let fails = if prints { " fails { std.sys.IoError }" } else { "" };
+        format!(" needs {{ {} }}{}", needs.join(", "), fails)
+    }
+
+    /// The same, for `main`, which provides the globals layer itself.
+    fn effects_for_entry(&self, name: &str) -> String {
+        let prints = self.printing.contains(name);
+        if !prints {
+            return String::new();
+        }
+        " needs { std.sys.Stdio } fails { std.sys.IoError }".to_string()
+    }
+
+    /// The service and the layer behind NOVA's globals.
+    fn global_service(&self, program: &SirProgram) -> String {
+        let mut service = String::from("service __NovaGlobals {\n");
+        for global in &program.globals {
+            service.push_str(&format!("    fn get_{name}() -> i64;\n", name = global.name));
+            service.push_str(&format!(
+                "    fn set_{name}(v: i64);\n",
+                name = global.name
+            ));
+        }
+        service.push_str("}\n\n");
+
+        let mut layer = String::from("layer __NovaGlobals.Live: __NovaGlobals {\n");
+        for global in &program.globals {
+            let start = match &global.init_value {
+                Some(SirExpr::Literal(SirLiteral::Int(n))) => n.to_string(),
+                _ => "0".to_string(),
+            };
+            layer.push_str(&format!(
+                "    let state_{name}: std.sync.Shared<std.sync.Mutex<i64>> = std.sync.Shared.new_mutex<i64>({start})\n",
+                name = global.name,
+                start = start
+            ));
+        }
+        for global in &program.globals {
+            layer.push_str(&format!(
+                "    fn get_{name}() -> i64 {{\n        return std.sync.Shared.with_mutex<i64, i64>(state_{name}, |mut st: i64| -> i64 {{ st }})\n    }}\n",
+                name = global.name
+            ));
+            layer.push_str(&format!(
+                "    fn set_{name}(v: i64) {{\n        std.sync.Shared.with_mutex<i64, ()>(state_{name}, |mut st: i64| {{ st = v }})\n    }}\n",
+                name = global.name
+            ));
+        }
+        layer.push_str("}\n");
+        service.push_str(&layer);
+        service
     }
 
     fn generate_statement(&mut self, stmt: &SirStatement) {
@@ -722,7 +812,13 @@ impl BloodBackend {
                 }
                 _ => "()".to_string(),
             },
-            SirExpr::Var(name) => name.clone(),
+            SirExpr::Var(name) => {
+                if self.globals.contains(name) {
+                    format!("__NovaGlobals.get_{}()", name)
+                } else {
+                    name.clone()
+                }
+            }
             // The lowerer's borrow markers around an array argument: a `Vec` is a
             // handle, so the value is the same expression.
             SirExpr::AddressOf(inner) | SirExpr::Deref(inner) => self.expr(inner),
@@ -737,7 +833,13 @@ impl BloodBackend {
                 SirUnOp::Not => format!("(!{})", self.expr(operand)),
             },
             SirExpr::Call { callee, args } => self.call(callee, args),
-            SirExpr::Assign { target, value } => format!("{} = {}", target, self.expr(value)),
+            SirExpr::Assign { target, value } => {
+                if self.globals.contains(target) {
+                    format!("__NovaGlobals.set_{}({})", target, self.expr(value))
+                } else {
+                    format!("{} = {}", target, self.expr(value))
+                }
+            }
             SirExpr::Typed { expr, .. } => self.expr(expr),
             SirExpr::If {
                 condition,
@@ -1465,6 +1567,46 @@ fn collect_mutated_expr(
     }
 }
 
+/// The functions that touch a global, directly or through a call.
+///
+/// A global is a service here, and Blood checks `needs` at the call site like
+/// every other effect: a function calling one that needs `__NovaGlobals` has to
+/// declare the same row.
+fn global_functions(program: &SirProgram) -> HashSet<String> {
+    if program.globals.is_empty() {
+        return HashSet::new();
+    }
+    let globals: HashSet<&str> = program.globals.iter().map(|g| g.name.as_str()).collect();
+    let mut touches: HashSet<String> = HashSet::new();
+    let mut callees: HashMap<String, HashSet<String>> = HashMap::new();
+    for function in &program.functions {
+        let mut names = HashSet::new();
+        collect_names(&function.body, &mut names);
+        if names.iter().any(|name| globals.contains(name.as_str())) {
+            touches.insert(function.name.clone());
+        }
+        let mut calls = HashSet::new();
+        collect_calls(&function.body, &mut calls);
+        callees.insert(function.name.clone(), calls);
+    }
+    loop {
+        let mut changed = false;
+        for (name, calls) in &callees {
+            if touches.contains(name) {
+                continue;
+            }
+            if calls.iter().any(|callee| touches.contains(callee)) {
+                touches.insert(name.clone());
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    touches
+}
+
 /// The functions that can reach `print`, directly or through a call.
 ///
 /// Blood checks effects at the call site: a function calling one that declares
@@ -1914,11 +2056,28 @@ mod tests {
         let untouched = with_global(vec![]);
         assert_eq!(validate(&untouched), Ok(()));
 
+        // Touched: it is a stateful service — a `service` with one get/set pair
+        // per global, a layer holding a mutex-guarded `i64`, and `provide` in main.
         let touched = with_global(vec![SirStatement::Expr(SirExpr::Assign {
             target: "counter".to_string(),
             value: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
         })]);
-        assert_eq!(validate(&touched), Err("a global variable"));
+        assert_eq!(validate(&touched), Ok(()));
+        let code = BloodBackend::new().generate(&touched);
+        assert!(code.contains("service __NovaGlobals {"), "{code}");
+        assert!(code.contains("    fn get_counter() -> i64;"), "{code}");
+        assert!(code.contains("layer __NovaGlobals.Live: __NovaGlobals {"), "{code}");
+        assert!(code.contains("__NovaGlobals.set_counter(1)"), "{code}");
+        assert!(code.contains("fn __nova_main() needs { __NovaGlobals } {"), "{code}");
+        assert!(code.contains("provide { __NovaGlobals.Live } {"), "{code}");
+
+        // A global of any other type has no representation: the state is one `i64`.
+        let mut string_global = with_global(vec![SirStatement::Expr(SirExpr::Assign {
+            target: "counter".to_string(),
+            value: Box::new(SirExpr::Literal(SirLiteral::Int(1))),
+        })]);
+        string_global.globals[0].typ = "string".to_string();
+        assert_eq!(validate(&string_global), Err("a global variable"));
     }
 
     #[test]

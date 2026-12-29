@@ -107,7 +107,7 @@ Everything else is refused by name.
 
 | Construct | Message |
 |---|---|
-| a global variable | *a global variable* — a Blood top-level `let` is a `const` |
+| a global variable whose type is not `int` | *a global variable* — a global is a stateful service holding one mutex-guarded `i64` |
 | a closure | *a closure* |
 | a `for` loop over something that is not a range | *a for loop over something that is not a range* |
 | `break` / `continue` | *break* / *continue* |

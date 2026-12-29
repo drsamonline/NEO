@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: `static` globals as a stateful service.** Blood has no mutable
+  top-level value and a `const` cannot hold interior mutability, so a global becomes
+  `service __NovaGlobals` with a `get_<name>`/`set_<name>` pair per global and a
+  `layer __NovaGlobals.Live` holding one `std.sync.Shared<std.sync.Mutex<i64>>` each;
+  every function that touches one carries `needs { __NovaGlobals }` (computed over the
+  call graph, like the print effect) and `main` wraps its body in
+  `provide { __NovaGlobals.Live }`. Only `int` globals — the state is one `i64`.
+  `tests/parity/statics.nova` now checks and compares.
 - **Blood backend: `print` of a float is `printf("%g")`.** Blood's `std.text.show` for an
   `f64` is the shortest text that reads back as the value (`100.0` as `100.0`, `1000000.0` as
   `1000000`), which is not what the C reference prints. `__nova_g` in the prelude formats with
