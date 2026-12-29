@@ -37,11 +37,11 @@ the code and a CI run, and the run is named where it matters.
 | CLI | ✅ `emit` / `build` / `run` / `doctor` / `test --parity` | end-to-end tests |
 | JS / Rust / WASM backends | ⚠️ exercised subset; C is the reference | `tests/parity/` in CI |
 | Blood backend (new, Stage 8) | 🟡 B1: `backends/blood` emits a subset, `validate` refuses the rest by name, `blood check` in `blood.yml` | `blood.yml`, backend unit tests |
-| Runtime crate | ✅ compiles and tests; **not linked to generated C** | 33 runtime tests |
-| Standard library | ⚠️ 4 modules, **211 of 249 functions usable** — the other 38 call a builtin the compiler does not implement; `core`, `io` and `math` compile, and **`math`'s float-array functions return wrong answers** (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
+| Runtime crate | ❌ deleted 2026-11-26 (ADR 0021) — nothing depended on it; generated C links the shim in `compiler/src/runtime.rs` | ADR 0021 |
+| Standard library | ⚠️ 4 modules, **249 of 249 functions usable** — the table is generated, not typed; a `[float]` array is still `NovaArray` of `int` (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |
 | Language server | ⚠️ diagnostics real; definition and references return exact identifier spans, but resolve names textually — shadowing is not distinguished | `lsp` tests, `navigation_stdio.rs` |
-| Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` refuses** — a variable needs its stack offset and type, which nothing emits | `dbg` tests |
+| Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
 | **Test suite** | **351 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
@@ -358,10 +358,10 @@ condition is a stage that cannot be declared finished. These are checkable:
 
 | Clause | Checked by | State |
 |---|---|---|
-| Every stdlib function either runs or is listed with a reason | `tools/stdlib-check.py` | ✅ 237 of 249 run, 12 listed |
+| Every stdlib function either runs or is listed with a reason | `tools/stdlib-check.py` | ✅ 249 of 249 run, 0 listed |
 | Every stdlib function that runs has a test asserting its value | `compiler/tests/stdlib.rs` | 🟡 about 110 of 249 |
-| A language chapter exists only where every claim in it is checkable | review against `grammar/grammar.ebnf` and a passing test | 🟡 8 of 25 written |
-| The debugger ships, or is dropped in writing | this file | ⬜ |
+| A language chapter exists only where every claim in it is checkable | review against `grammar/grammar.ebnf` and a passing test | ✅ 25 of 25 written |
+| The debugger ships, or is dropped in writing | this file | ✅ ships (`nova-dbg`) |
 
 Two of the seventeen stubs — `02_tokens.md` and `04_identifiers.md` — describe surface that
 already exists and is already tested. They can be written now. The other fifteen cannot,

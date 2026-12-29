@@ -28,7 +28,7 @@
 <a href="https://img.shields.io/badge/Phase%202-Complete-brightgreen"><img src="https://img.shields.io/badge/Phase%202-Complete-brightgreen?style=flat-square" alt="Phase 2 Complete"></a>
 <a href="https://img.shields.io/badge/Phase%203-Partial-yellow"><img src="https://img.shields.io/badge/Phase%203-Partial-yellow?style=flat-square" alt="Phase 3 Partial"></a>
 <a href="https://img.shields.io/badge/Phase%204-In%20Progress-yellow"><img src="https://img.shields.io/badge/Phase%204-In%20Progress-yellow?style=flat-square" alt="Phase 4 In Progress"></a>
-<a href="Cargo.toml"><img src="https://img.shields.io/badge/version-0.6.1-blue?style=flat-square" alt="Version 0.6.1"></a>
+<a href="Cargo.toml"><img src="https://img.shields.io/badge/version-0.8.4-blue?style=flat-square" alt="Version 0.8.4"></a>
 <a href="backends/"><img src="https://img.shields.io/badge/Backends-4%20targets-orange?style=flat-square" alt="4 backend targets"></a>
 <a href="https://img.shields.io/badge/language-Rust-dea584"><img src="https://img.shields.io/badge/language-Rust-dea584?style=flat-square" alt="Rust"></a>
 <a href="docs/manifest.webmanifest"><img src="https://img.shields.io/badge/PWA-offline%20ready-5b9dff?style=flat-square" alt="Offline PWA"></a>
@@ -234,7 +234,7 @@ with `wc -l` rather than by hand; a stale table is how this one drifted from
 | Live demo | [drsamonline.github.io/NEO](https://drsamonline.github.io/NEO/) |
 | Author | [Dr Sohil Momin](https://drsamonline.github.io/) |
 | Status | Pre-release: Phase 1 complete, Phase 3 partial, Phase 4 in progress |
-| Tests | 247 passing, 0 failing, 0 ignored (`cargo test --workspace`); 11 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
+| Tests | 351 passing, 0 failing, 0 ignored (`cargo test --workspace`); 11 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
 | License | MIT (see [LICENSE](LICENSE)) |
 | Releases | [`v0.8.4`](https://github.com/drsamonline/NEO/releases/tag/v0.8.4) — three platform archives with SHA-256 checksums, each carrying all four binaries. `nova-dbg` builds everywhere and refuses in words off Linux, where `ptrace` is not the same interface. The two earliest releases (`v0.6.0`, `v0.6.1`) are empty: both tagged on one commit with no artifacts. |
 
@@ -280,4 +280,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 **Last Updated**: 2026-11-18
 **Current stage**: Phase 3 partial, Phase 4 in progress (see [DEV_PLAN.md](DEV_PLAN.md); it is authoritative)
-**Test suite**: 247 passing, 0 failing (verified in CI)
+**Test suite**: 351 passing, 0 failing (verified in CI)
