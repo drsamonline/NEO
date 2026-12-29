@@ -357,7 +357,7 @@ impl BloodBackend {
                 self.writeln(&line);
             }
             SirStatement::Return(Some(expr)) => {
-                let value = self.expr(expr);
+                let value = self.returned(expr);
                 self.writeln(&format!("return {}", value));
             }
             SirStatement::Return(None) => self.writeln("return"),
@@ -449,6 +449,29 @@ impl BloodBackend {
                 }
             }
             _ => "()".to_string(),
+        }
+    }
+
+    /// A returned value, with `.clone()` on a `str` that borrows.
+    ///
+    /// A Blood parameter is a read borrow, and a local bound from one keeps that
+    /// borrow. Returning it moves out of the borrow, which Blood refuses
+    /// (`moved_read_param`) — `examples/web/app.nova` is the case that found this.
+    /// `.clone()` is the fix Blood's own message names.
+    fn returned(&self, expr: &SirExpr) -> String {
+        let value = self.expr(expr);
+        if self.borrows_string(expr) {
+            format!("{}.clone()", value)
+        } else {
+            value
+        }
+    }
+
+    fn borrows_string(&self, expr: &SirExpr) -> bool {
+        match expr {
+            SirExpr::Typed { expr, .. } => self.borrows_string(expr),
+            SirExpr::Var(_) => self.infer_type(expr) == "string",
+            _ => false,
         }
     }
 
@@ -868,6 +891,32 @@ mod tests {
         let code = BloodBackend::new().generate(&source);
         // Blood refuses `let x = 0` (`untyped_literal`): the slot has to say.
         assert!(code.contains("let x: i64 = 0"), "{code}");
+    }
+
+    #[test]
+    fn returning_a_string_parameter_clones_it() {
+        let source = program(vec![
+            SirFunction {
+                name: "title_of".to_string(),
+                params: vec![SirParam {
+                    name: "site".to_string(),
+                    typ: "string".to_string(),
+                }],
+                return_type: Some("string".to_string()),
+                body: vec![SirStatement::Return(Some(SirExpr::Var("site".to_string())))],
+                span: Span::default(),
+                env_type: None,
+            },
+            function(
+                "main",
+                "int",
+                vec![SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0))))],
+            ),
+        ]);
+
+        let code = BloodBackend::new().generate(&source);
+        // A Blood parameter is a read borrow: returning it needs `.clone()`.
+        assert!(code.contains("return site.clone()"), "{code}");
     }
 
     #[test]
