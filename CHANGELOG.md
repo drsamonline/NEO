@@ -7,10 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: `print` of a float is `printf("%g")`.** Blood's `std.text.show` for an
+  `f64` is the shortest text that reads back as the value (`100.0` as `100.0`, `1000000.0` as
+  `1000000`), which is not what the C reference prints. `__nova_g` in the prelude formats with
+  six significant digits, scientific notation below 1e-4 and at 1e6 and above, and trailing
+  zeros stripped, on top of `std.text.fmt_f64_sci` and `std.text.push_f64_trimmed`.
 - **Blood backend: stdout parity over the parity corpus.** The comparison now covers
-  `tests/parity/` as well as `examples/`: ten programs agree with the C reference on stdout
-  and exit status. The two that print a float are type-checked and skipped, with the reason
-  printed — `std.text.show` is not `printf("%g")`.
+  `tests/parity/` as well as `examples/`: all twelve programs agree with the C reference on
+  stdout and exit status, `floats.nova` and `float_struct.nova` included.
 - **Blood backend: block expressions.** `{ let y = 3; y + 4 }` is a one-line Blood block
   expression. A block whose statements include control flow is refused by name — it would
   need the multi-line emitter, and half-emitting it is worse than saying no.

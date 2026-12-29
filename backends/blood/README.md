@@ -39,9 +39,14 @@ mutable global is refused.
 
 **A float is an `f64`, and a whole number keeps its point.** Blood has no literal suffix
 and no `as`, and `2` in a float slot is still an integer literal (`untyped_literal`), so
-`2.0` is written `2.0`. `print` of a float goes through `std.text.show`, which is Blood's
-formatter and not `printf("%g")` — the two disagree on values like `1000000.0`, so a
-stdout comparison with the C reference would have to account for it.
+`2.0` is written `2.0`.
+
+**`print` of a float is `printf("%g")`, written in Blood.** `std.text.show` for an `f64` is
+the shortest text that reads back as the value (`100.0` as `100.0`, `1000000.0` as
+`1000000`), so the prelude's `__nova_g` formats with six significant digits, scientific
+notation below 1e-4 and at 1e6 and above, and trailing zeros stripped — on top of
+`std.text.fmt_f64_sci` and `std.text.push_f64_trimmed`. `tests/parity/floats.nova` compares
+it against the C reference.
 
 **Closures stay refused.** Blood's stored closure (`fn(T) -> R`) cannot capture, and a NOVA
 closure captures by value through a generated environment struct — there is no counterpart
@@ -59,10 +64,8 @@ function that mutates it is mutated too.
 
 1. `blood check` over `examples/` and `tests/parity/` — 11 programs check, 5 are refused by name
    and counted as held.
-2. `blood build`, run, and diff stdout and exit status against the C reference — ten of the
-   twelve programs agree. The two that print a float are type-checked and skipped:
-   `std.text.show` is Blood's formatter, not `printf("%g")` (`1000000.0` is `1000000`
-   there and `1e+06` in C).
+2. `blood build`, run, and diff stdout and exit status against the C reference — all twelve
+   programs agree.
 
 `print` ends a line, so the helpers write the newline too; the parity run is what noticed it
 was missing.
