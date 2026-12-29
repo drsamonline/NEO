@@ -72,6 +72,8 @@ jobs:
               echo "ok     $program"
             else
               echo "::error file=$program::emitted Blood did not type-check"
+              # The emitted source is the only thing that explains a refusal here.
+              sed -n '1,120p' "$dir/nova/main.blood"
               fail=1
             fi
           done < <(find examples tests/parity -name '*.nova' | sort)
