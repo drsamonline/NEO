@@ -44,24 +44,32 @@ use std::collections::{HashMap, HashSet};
 /// the call site, so a function calling one has to declare the same pair.
 const EFFECTS: &str = " needs { std.sys.Stdio } fails { std.sys.IoError }";
 
-/// The three `print` helpers. `std.sys.Stdio.write_out` takes `[u8]`, so a string
-/// goes through `std.bytes.of_str` and a number through `std.text.show`.
+/// The `print` helpers. `std.sys.Stdio.write_out` takes `[u8]`, so a string
+/// goes through `std.bytes.of_str` and a number through `std.text.show`. NOVA's
+/// `print` ends a line, so every helper writes the newline too — the C runtime
+/// does that with `nova_print_newline()`, and the parity run is what noticed it
+/// was missing.
 /// `bool` goes through `show` because that is what the C reference prints:
 /// `nova_print_bool` writes `true` / `false`, not `1` / `0`.
-const PRELUDE: &str = r#"fn __nova_print_str(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+const PRELUDE: &str = r#"fn __nova_print_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out(std.bytes.of_str(text))?
+    std.sys.Stdio.write_out(std.bytes.of_str("\n"))?
+}
+
+fn __nova_print_str(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    __nova_print_line(text)?
 }
 
 fn __nova_print_int(value: i64) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+    __nova_print_line(std.text.show(value))?
 }
 
 fn __nova_print_bool(value: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+    __nova_print_line(std.text.show(value))?
 }
 
 fn __nova_print_float(value: f64) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+    __nova_print_line(std.text.show(value))?
 }
 "#;
 
