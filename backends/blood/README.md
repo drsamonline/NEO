@@ -69,7 +69,11 @@ Blood refusals stopped it — an environment constructor returning the struct mo
 its read parameters (`moved_read_param`); a lifted closure that declares `needs { ... }`
 cannot be stored as a code pointer (`second_class_closure`, which asks for a closure
 literal wrapper instead); and one lifted closure returned `()` where its signature says
-`i64`. Closures stay refused by name until each has an answer.
+`i64`. All three were answered, and then a fourth appeared that cannot be: a closure
+literal wrapper cannot use `std.sys.Stdio` either — `service_wiring`: *`fn` values capture
+no environment or ambient services* — and `tests/parity/closures.nova` has `|s| print(s)`.
+So a NOVA closure that prints has no representation here at all. Closures stay refused by
+name.
 
 **An array parameter is a borrow Blood makes explicit at both ends.** A function that
 writes through one is `fn bump(mut xs: Vec<i64>)` and the call is `bump(mut a)`; one that
