@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: stdout parity with the C reference.** `blood.yml` now builds the emitted
+  Blood with `blood build` and runs it beside the C reference, diffing stdout and exit status:
+  all five examples the backend accepts agree. The first run found that `print` was not ending
+  a line — NOVA's `print` writes a newline, the helpers did not — so a `__nova_print_line`
+  helper writes the text and the newline and the four typed helpers call it.
 - **Blood backend, B4: floats.** A NOVA `float` is an `f64`; Blood has no literal suffix and
   no `as`, and `2` in a float slot is still an integer literal (`untyped_literal`), so a whole
   number is written `2.0`. Arithmetic follows its operands, so a float operand makes the

@@ -10,7 +10,7 @@ What a NOVA program can rely on, and what changes without warning.
 | `js` | exercised subset | no — take the output to Node |
 | `rust` | exercised subset | no — take the output to `rustc` |
 | `wasm` | narrower subset | no — take the `.wat` to `wat2wasm` |
-| `blood` | smallest subset (B1) | no — take the package to the `blood` compiler |
+| `blood` | smallest subset (B1–B4) | no — `blood build` takes the package; `blood.yml` builds, runs and diffs it against the C reference for the examples it accepts |
 
 "Exercised subset" is a precise claim, not a vague one: it means the features that
 `examples/**/*.nova` and `tests/parity/**/*.nova` actually run, checked on every

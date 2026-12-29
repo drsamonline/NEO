@@ -70,7 +70,7 @@ Each of these was measured with `blood check` before it was emitted:
 
 ## Next steps
 
-1. stdout parity: build with `blood build` (needs Clang on the runner), run, diff against
-   the C reference.
+1. ~~stdout parity: build with `blood build` (needs Clang on the runner), run, diff against
+   the C reference.~~ ✅ `blood.yml` does this; five of five examples agree.
 2. A rule for float printing before any float parity claim.
 3. Re-check the subset against each Blood release; the pin is the place that changes.

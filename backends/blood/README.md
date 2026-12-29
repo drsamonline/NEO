@@ -52,6 +52,17 @@ only reads it is `fn len(xs: Vec<i64>)` and the call is `len(a)`. Which one a fu
 comes from `mutated_params`, computed over the call graph — a parameter handed to a
 function that mutates it is mutated too.
 
+## What CI checks
+
+`.github/workflows/blood.yml` runs two steps over `examples/**/*.nova`:
+
+1. `blood check` on the emitted source — typecheck and ownership, no Clang needed.
+2. `blood build`, run, and diff stdout and exit status against the C reference — all five
+   examples the backend accepts agree.
+
+`print` ends a line, so the helpers write the newline too; the parity run is what noticed it
+was missing.
+
 ## Checking the output without a Blood toolchain
 
 `blood check` is the acceptance check and needs no C compiler:
