@@ -1173,7 +1173,7 @@ impl BloodBackend {
         let enum_name = if signature.is_empty() {
             self.closure_enums
                 .iter()
-                .find(|(_, names)| names.iter().any(|n| n == name))
+                .find(|(_, names)| names.iter().any(|(n, _)| n == name))
                 .map(|(sig, _)| closure_enum_name(sig))
                 .unwrap_or_else(|| "__NovaClosure".to_string())
         } else {
