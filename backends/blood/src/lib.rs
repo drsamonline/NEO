@@ -1294,8 +1294,10 @@ mod tests {
 
         // An array is supported as a local; as a parameter it is a borrow
         // convention Blood makes explicit, which is its own batch.
+        // `validate` looks only at what is reachable from the entry point, so the
+        // array parameter has to be on `main` itself for this to be looked at.
         let array_param = program(vec![SirFunction {
-            name: "sum".to_string(),
+            name: "main".to_string(),
             params: vec![SirParam {
                 name: "xs".to_string(),
                 typ: "int[]".to_string(),
