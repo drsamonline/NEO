@@ -99,9 +99,9 @@ and string-slicing refusals are the same kind of statement: a limit that is name
 
 **Blood refuses.** The Blood backend was written against Blood v0.0.26 (2026-12-28), which is
 pre-alpha with no backward-compatibility promise, and its workflow pins the archive by SHA-256.
-The subset it accepts is ints, bools, strings, `print`, arithmetic, `if`, `while`, functions,
-recursion, structs and tuples, `for` over a range, `match`, and `int` arrays — as locals and as
-parameters. A parameter a function writes through is declared `mut v: Vec<i64>` and passed
+The subset it accepts is ints, bools, floats, strings, `print`, arithmetic, `if`, `while`,
+functions, recursion, structs and tuples, `for` over a range, `match`, and `int` arrays — as
+locals and as parameters. A parameter a function writes through is declared `mut v: Vec<i64>` and passed
 `mut x`, because Blood makes that borrow explicit at both ends.
 Everything else is refused by name.
 
@@ -111,12 +111,12 @@ Everything else is refused by name.
 | a closure | *a closure* |
 | a `for` loop over something that is not a range | *a for loop over something that is not a range* |
 | `break` / `continue` | *break* / *continue* |
-| a `float` | *a float* |
 | a `char` literal | *a char literal* |
 | a unit literal | *a unit literal* |
 | a range | *a range* |
 | a string slice | *a string slice* |
 | a tuple whose struct was not declared | *a tuple* |
+| an array whose elements are visibly not `int` | *an array whose elements are not int* |
 | `sizeof` | *sizeof* |
 | a cast | *a cast* |
 | a reference (`&x`, `*x`) outside an array argument, where it is the lowerer's borrow marker | *a reference* |

@@ -59,6 +59,10 @@ fn __nova_print_int(value: i64) needs { std.sys.Stdio } fails { std.sys.IoError 
 fn __nova_print_bool(value: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
 }
+
+fn __nova_print_float(value: f64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str(std.text.show(value)))?
+}
 "#;
 
 /// Does the program stay inside the subset this backend can express?
@@ -195,7 +199,7 @@ fn validate_expr(
     match expr {
         SirExpr::Literal(lit) => match lit {
             SirLiteral::Int(_) | SirLiteral::Bool(_) | SirLiteral::String(_) => Ok(()),
-            SirLiteral::Float(_) => Err("a float"),
+            SirLiteral::Float(_) => Ok(()),
             SirLiteral::Char(_) => Err("a char literal"),
             SirLiteral::Unit => Err("a unit literal"),
         },
@@ -257,7 +261,21 @@ fn validate_expr(
         }
         SirExpr::Block(..) => Err("a block expression"),
         SirExpr::Array(items) => {
+            // An array is a `Vec<i64>` here, so an element that is visibly not an
+            // `int` is refused rather than emitted into a vector of the wrong type.
             for item in items {
+                let literal = match item {
+                    SirExpr::Typed { expr, .. } => expr.as_ref(),
+                    other => other,
+                };
+                if matches!(
+                    literal,
+                    SirExpr::Literal(SirLiteral::Float(_))
+                        | SirExpr::Literal(SirLiteral::String(_))
+                        | SirExpr::Literal(SirLiteral::Bool(_))
+                ) {
+                    return Err("an array whose elements are not int");
+                }
                 validate_expr(item, known, structs, signatures)?;
             }
             Ok(())
@@ -609,6 +627,7 @@ impl BloodBackend {
         match expr {
             SirExpr::Literal(lit) => match lit {
                 SirLiteral::Int(n) => n.to_string(),
+                SirLiteral::Float(f) => float_literal(*f),
                 SirLiteral::Bool(b) => b.to_string(),
                 SirLiteral::String(s) => {
                     format!("\"{}\"", nova_common::escape_string_literal(s))
@@ -736,6 +755,7 @@ impl BloodBackend {
             let helper = match self.print_kind(arg) {
                 "string" => "__nova_print_str",
                 "bool" => "__nova_print_bool",
+                "float" => "__nova_print_float",
                 _ => "__nova_print_int",
             };
             return format!("{}({})?", helper, self.expr(arg));
@@ -784,6 +804,7 @@ impl BloodBackend {
         match self.infer_type(expr).as_str() {
             "string" | "String" | "str" => "string",
             "bool" => "bool",
+            "float" | "f32" | "f64" => "float",
             _ => "int",
         }
     }
@@ -818,6 +839,7 @@ impl BloodBackend {
             SirExpr::Literal(lit) => match lit {
                 SirLiteral::Int(_) => "int",
                 SirLiteral::Bool(_) => "bool",
+                SirLiteral::Float(_) => "float",
                 SirLiteral::String(_) => "string",
                 _ => "int",
             }
@@ -827,7 +849,7 @@ impl BloodBackend {
                 .get(name)
                 .cloned()
                 .unwrap_or_else(|| "int".to_string()),
-            SirExpr::BinOp { op, .. } => match op {
+            SirExpr::BinOp { op, left, right } => match op {
                 SirBinOp::Eq
                 | SirBinOp::Ne
                 | SirBinOp::Lt
@@ -836,7 +858,15 @@ impl BloodBackend {
                 | SirBinOp::Ge
                 | SirBinOp::And
                 | SirBinOp::Or => "bool".to_string(),
-                _ => "int".to_string(),
+                // Arithmetic follows its operands, so a float operand makes the
+                // result a float — the same rule the C backend prints by.
+                _ => {
+                    if self.infer_type(left) == "float" || self.infer_type(right) == "float" {
+                        "float".to_string()
+                    } else {
+                        "int".to_string()
+                    }
+                }
             },
             SirExpr::UnaryOp { op, .. } => match op {
                 SirUnOp::Not => "bool".to_string(),
@@ -889,11 +919,25 @@ fn blood_type_name(typ: &str) -> String {
     match typ.trim() {
         "int" | "i32" | "i64" => "i64",
         "bool" => "bool",
+        "float" | "f32" | "f64" => "f64",
         "string" | "String" | "str" => "str",
         "void" | "()" => "()",
         _ => "i64",
     }
     .to_string()
+}
+
+/// A float literal Blood reads as a float.
+///
+/// Blood has no literal suffix and no `as`, and `2` in a float slot is still an
+/// integer literal (`untyped_literal`), so a whole number is written `2.0`.
+fn float_literal(value: f64) -> String {
+    let text = format!("{}", value);
+    if text.contains('.') || text.contains('e') || text.contains('E') {
+        text
+    } else {
+        format!("{}.0", text)
+    }
 }
 
 fn is_array_type(typ: &str) -> bool {
@@ -918,7 +962,8 @@ fn is_supported_type(typ: &str, structs: &HashSet<&str>) -> bool {
     }
     matches!(
         base,
-        "int" | "i32" | "i64" | "bool" | "string" | "String" | "str" | "void" | "()"
+        "int" | "i32" | "i64" | "bool" | "float" | "f32" | "f64" | "string" | "String" | "str"
+            | "void" | "()"
     )
 }
 
@@ -1557,13 +1602,57 @@ mod tests {
     }
 
     #[test]
+    fn a_float_literal_is_an_f64_and_a_whole_number_keeps_its_point() {
+        let source = program(vec![function(
+            "main",
+            "int",
+            vec![
+                SirStatement::Let {
+                    name: "x".to_string(),
+                    typ: Some("float".to_string()),
+                    value: SirExpr::Literal(SirLiteral::Float(2.0)),
+                },
+                SirStatement::Expr(SirExpr::Call {
+                    callee: "print".to_string(),
+                    args: vec![SirExpr::BinOp {
+                        left: Box::new(SirExpr::Var("x".to_string())),
+                        op: SirBinOp::Mul,
+                        right: Box::new(SirExpr::Literal(SirLiteral::Float(1.5))),
+                    }],
+                }),
+                SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+            ],
+        )]);
+
+        assert_eq!(validate(&source), Ok(()));
+        let code = BloodBackend::new().generate(&source);
+        // Blood has no literal suffix and no `as`; `2` in a float slot is still an
+        // integer literal, so a whole number is written `2.0`.
+        assert!(code.contains("let x: f64 = 2.0"), "{code}");
+        assert!(code.contains("__nova_print_float((x * 1.5))?"), "{code}");
+    }
+
+    #[test]
     fn validate_refuses_what_the_subset_cannot_express() {
-        let float = program(vec![function(
+        let char_literal = program(vec![function(
             "main",
             "void",
-            vec![SirStatement::Expr(SirExpr::Literal(SirLiteral::Float(1.5)))],
+            vec![SirStatement::Expr(SirExpr::Literal(SirLiteral::Char('x')))],
         )]);
-        assert_eq!(validate(&float), Err("a float"));
+        assert_eq!(validate(&char_literal), Err("a char literal"));
+
+        // An array is a `Vec<i64>`: a float element is refused rather than emitted
+        // into a vector of the wrong type.
+        let float_array = program(vec![function(
+            "main",
+            "void",
+            vec![SirStatement::Let {
+                name: "xs".to_string(),
+                typ: None,
+                value: SirExpr::Array(vec![SirExpr::Literal(SirLiteral::Float(1.5))]),
+            }],
+        )]);
+        assert_eq!(validate(&float_array), Err("an array whose elements are not int"));
 
         // A `for` over something that is not a range has no Blood counterpart.
         let loop_ = program(vec![function(

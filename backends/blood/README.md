@@ -13,9 +13,9 @@ backend accepts. A Blood release that changes the syntax is a commit to this cra
 nova-compiler emit examples/fibonacci.nova --target blood > main.blood
 ```
 
-**The subset is B1–B3 and nothing more:** `int`, `bool` and `string` values, `print`,
-arithmetic, `if`, `while`, functions, recursion, structs and tuples, `for` over a
-range, `match`, and `int` arrays as locals and as parameters. Everything else is refused by `validate`,
+**The subset is B1–B4 and nothing more:** `int`, `bool`, `float` and `string` values,
+`print`, arithmetic, `if`, `while`, functions, recursion, structs and tuples, `for` over
+a range, `match`, and `int` arrays as locals and as parameters. Everything else is refused by `validate`,
 by name, and the list is in `COMPATIBILITY.md`.
 
 Two Blood facts shape the emitter:
@@ -35,6 +35,16 @@ Three more facts the later constructs rest on: an array is a `Vec<i64>` with no 
 form, so `[1, 2]` is a one-line block expression that builds one; an index is a `u64`,
 so a NOVA `int` index is written `.to_u64()`; and a top-level `let` is a `const`, so a
 mutable global is refused.
+
+**A float is an `f64`, and a whole number keeps its point.** Blood has no literal suffix
+and no `as`, and `2` in a float slot is still an integer literal (`untyped_literal`), so
+`2.0` is written `2.0`. `print` of a float goes through `std.text.show`, which is Blood's
+formatter and not `printf("%g")` — the two disagree on values like `1000000.0`, so a
+stdout comparison with the C reference would have to account for it.
+
+**Closures stay refused.** Blood's stored closure (`fn(T) -> R`) cannot capture, and a NOVA
+closure captures by value through a generated environment struct — there is no counterpart
+to emit, so `validate` says so rather than guessing.
 
 **An array parameter is a borrow Blood makes explicit at both ends.** A function that
 writes through one is `fn bump(mut xs: Vec<i64>)` and the call is `bump(mut a)`; one that

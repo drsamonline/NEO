@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend, B4: floats.** A NOVA `float` is an `f64`; Blood has no literal suffix and
+  no `as`, and `2` in a float slot is still an integer literal (`untyped_literal`), so a whole
+  number is written `2.0`. Arithmetic follows its operands, so a float operand makes the
+  result a float, and `print` of a float goes through `std.text.show` — Blood's formatter,
+  not `printf("%g")`, so a stdout comparison with the C reference would have to account for
+  it. An array whose elements are visibly not `int` is refused: an array here is a
+  `Vec<i64>`. Closures stay refused — a Blood stored closure cannot capture.
 - **Blood backend, B3b: `int` array parameters.** Blood makes the borrow explicit at both
   ends — a parameter a function writes through is `fn bump(mut xs: Vec<i64>)` and the call
   is `bump(mut a)`, one that only reads it is neither. `mutated_params` answers which, over
