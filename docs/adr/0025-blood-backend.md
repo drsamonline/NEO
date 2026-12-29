@@ -38,10 +38,12 @@ express is refused with a message naming the construct. No third state.
 
 ## What this is not
 
-- **Not a parity backend yet.** `test --parity` still compares C, JavaScript, Rust and
-  WebAssembly; the Blood job runs `blood check`, which needs no Clang. Comparing stdout is
-  a later batch, and float printing has to be settled first (`std.text.show` is not
-  `printf("%g")`).
+- **Not in `test --parity`.** The harness compares C, JavaScript, Rust and WebAssembly;
+  Blood's parity lives in `blood.yml`, which builds with `blood build` and diffs stdout and
+  exit status against the C reference for the five examples the backend accepts. Putting it
+  in the harness would report INCOMPLETE on the five parity programs Blood refuses by name
+  (`blocks`, `closures`, `float_closure`, `float_closure_inferred`, `statics`), and a
+  refusal is a documented limit, not an unanswered question about the toolchain.
 - **Not a claim that Blood is stable.** The pin is a date, not a promise.
 - **Not an exception for the next language.** The reason is reach — a compiler that is
   public and runnable — and the next one has to make the same case again.

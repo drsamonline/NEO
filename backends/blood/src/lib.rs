@@ -122,6 +122,13 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             }
         }
         for param in &function.params {
+            // A closure parameter is refused as a closure, not as "a parameter of
+            // this type": a user who writes `f: fn(int) -> int` should be told
+            // what the backend cannot do, and `closures.nova` was the case that
+            // reported the wrong name.
+            if param.typ.trim().starts_with("fn(") {
+                return Err("a closure");
+            }
             // An array parameter is supported: it is a `Vec<i64>`, and Blood's
             // borrow convention (`mut v: Vec<i64>` when the function writes
             // through it) is emitted from `mutated_params`.
@@ -1869,6 +1876,20 @@ mod tests {
             })],
         )]);
         assert_eq!(validate(&closure), Err("a closure"));
+
+        // A closure parameter is refused as a closure, not as an unsupported type.
+        let closure_param = program(vec![SirFunction {
+            name: "main".to_string(),
+            params: vec![SirParam {
+                name: "f".to_string(),
+                typ: "fn(int) -> int".to_string(),
+            }],
+            return_type: Some("int".to_string()),
+            body: vec![],
+            span: Span::default(),
+            env_type: None,
+        }]);
+        assert_eq!(validate(&closure_param), Err("a closure"));
     }
 
     #[test]

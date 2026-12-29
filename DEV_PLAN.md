@@ -426,6 +426,11 @@ pinned by SHA-256, and a version bump is its own commit.
 **Done when:** every program in `tests/parity/` that the Blood backend accepts
 prints what the C reference prints, and everything else is refused by name.
 
+**Where parity runs.** In `blood.yml`, not in `test --parity`: the harness compares the
+four reference targets, and a refusal there reads as INCOMPLETE. Eleven programs pass
+`blood check` (five examples, six parity programs), five are refused by name, and the five
+examples agree with the C reference on stdout and exit status.
+
 ---
 
 ## Upstream: what fills each gap
