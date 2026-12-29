@@ -157,8 +157,11 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
         if !reachable.contains(&function.name) {
             continue;
         }
-        if function.env_type.is_some() {
-            return Err("a closure");
+        // An environment constructor builds a C heap `void*` through
+        // `nova_env_new`; the emitter writes the struct directly instead, so its
+        // body is not looked at.
+        if function.name.starts_with("__env_") {
+            continue;
         }
         if let Some(ret) = function.return_type.as_deref() {
             if !is_supported_type(ret, &structs) {
@@ -169,13 +172,6 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             }
         }
         for param in &function.params {
-            // A closure parameter is refused as a closure, not as "a parameter of
-            // this type": a user who writes `f: fn(int) -> int` should be told
-            // what the backend cannot do, and `closures.nova` was the case that
-            // reported the wrong name.
-            if param.typ.trim().starts_with("fn(") {
-                return Err("a closure");
-            }
             // An array parameter is supported: it is a `Vec<i64>`, and Blood's
             // borrow convention (`mut v: Vec<i64>` when the function writes
             // through it) is emitted from `mutated_params`.
@@ -387,8 +383,17 @@ fn validate_expr(
             }
             Ok(())
         }
-        SirExpr::Closure { .. } | SirExpr::EnvAccess { .. } | SirExpr::CallValue { .. } => {
-            Err("a closure")
+        SirExpr::Closure { env, .. } => match env {
+            Some(env) => validate_expr(env, known, structs, signatures),
+            None => Ok(()),
+        },
+        SirExpr::EnvAccess { .. } => Ok(()),
+        SirExpr::CallValue { callee, args, .. } => {
+            validate_expr(callee, known, structs, signatures)?;
+            for arg in args {
+                validate_expr(arg, known, structs, signatures)?;
+            }
+            Ok(())
         }
         SirExpr::SizeOf(_) => Err("sizeof"),
         SirExpr::Cast { .. } => Err("a cast"),
@@ -428,6 +433,11 @@ pub struct BloodBackend {
     /// Global names, and the functions that touch one (directly or by calling one).
     globals: HashSet<String>,
     uses_globals: HashSet<String>,
+    /// Closure signature -> the lifted closure functions with that signature, in
+    /// the order their enum variants are numbered.
+    closure_enums: HashMap<String, Vec<String>>,
+    /// Struct name -> its fields, for the `__env_N` constructors.
+    struct_fields: HashMap<String, Vec<String>>,
 }
 
 impl BloodBackend {
@@ -442,6 +452,8 @@ impl BloodBackend {
             mut_params: HashMap::new(),
             globals: HashSet::new(),
             uses_globals: HashSet::new(),
+            closure_enums: HashMap::new(),
+            struct_fields: HashMap::new(),
         }
     }
 
@@ -462,6 +474,12 @@ impl BloodBackend {
         self.mut_params = mutated_params(program);
         self.globals = program.globals.iter().map(|g| g.name.clone()).collect();
         self.uses_globals = global_functions(program);
+        self.closure_enums = collect_closures(program);
+        self.struct_fields = program
+            .structs
+            .iter()
+            .map(|s| (s.name.clone(), s.fields.iter().map(|f| f.name.clone()).collect()))
+            .collect();
 
         self.output.push_str("namespace nova\n\n");
         self.output.push_str(PRELUDE);
@@ -473,6 +491,45 @@ impl BloodBackend {
         if !self.globals.is_empty() {
             self.output.push_str(&self.global_service(program));
             self.output.push('\n');
+        }
+
+        // One enum per closure signature: the environment and the code pointer.
+        for (signature, names) in &self.closure_enums {
+            let mut variants: Vec<String> = Vec::new();
+            for (index, name) in names.iter().enumerate() {
+                let Some(lifted) = program.functions.iter().find(|f| &f.name == name) else {
+                    continue;
+                };
+                let env = lifted
+                    .env_type
+                    .clone()
+                    .unwrap_or_else(|| "()".to_string());
+                let mut pointer: Vec<String> = vec![self.blood_type(&env)];
+                for param in &lifted.params {
+                    pointer.push(self.blood_type(&param.typ));
+                }
+                let ret = lifted
+                    .return_type
+                    .clone()
+                    .unwrap_or_else(|| "void".to_string());
+                let arrow = if is_void(&ret) {
+                    String::new()
+                } else {
+                    format!(" -> {}", self.blood_type(&ret))
+                };
+                variants.push(format!(
+                    "    V{} {{ env: {}, code: fn({}){} }},",
+                    index,
+                    self.blood_type(&env),
+                    pointer.join(", "),
+                    arrow
+                ));
+            }
+            self.output.push_str(&format!(
+                "enum {} {{\n{}\n}}\n\n",
+                closure_enum_name(signature),
+                variants.join("\n")
+            ));
         }
 
         // User structs and the generated tuple structs (`NovaTuple_int_int`).
@@ -512,12 +569,46 @@ impl BloodBackend {
     }
 
     fn generate_function(&mut self, func: &SirFunction, emitted: &str) {
+        // An environment constructor returns the struct itself: the C body builds a
+        // heap `void*` through `nova_env_new`, which has no counterpart here.
+        if let Some(id) = func.name.strip_prefix("__env_") {
+            let struct_name = format!("__Env_{id}");
+            if let Some(fields) = self.struct_fields.get(&struct_name).cloned() {
+                let params: Vec<String> = func
+                    .params
+                    .iter()
+                    .map(|p| format!("{}: {}", p.name, self.blood_type(&p.typ)))
+                    .collect();
+                let values: Vec<String> = fields
+                    .iter()
+                    .map(|field| format!("{}: {}", field, field))
+                    .collect();
+                self.writeln(&format!(
+                    "fn {}({}) -> {} {{",
+                    emitted,
+                    params.join(", "),
+                    struct_name
+                ));
+                self.writeln(&format!(
+                    "    return {} {{ {} }}",
+                    struct_name,
+                    values.join(", ")
+                ));
+                self.writeln("}");
+                return;
+            }
+        }
+
         self.local_types.clear();
         for param in &func.params {
             self.local_types.insert(param.name.clone(), param.typ.clone());
         }
 
-        let params: Vec<String> = func
+        let mut params: Vec<String> = Vec::new();
+        if let Some(env_type) = &func.env_type {
+            params.push(format!("__env: {}", self.blood_type(env_type)));
+        }
+        params.extend(func
             .params
             .iter()
             .enumerate()
@@ -840,7 +931,44 @@ impl BloodBackend {
                     format!("{} = {}", target, self.expr(value))
                 }
             }
-            SirExpr::Typed { expr, .. } => self.expr(expr),
+            SirExpr::Typed { expr, typ } => {
+                if let SirExpr::Closure { name, env } = expr.as_ref() {
+                    self.closure_value(name, env.as_deref(), typ)
+                } else {
+                    self.expr(expr)
+                }
+            }
+            SirExpr::Closure { name, env } => self.closure_value(name, env.as_deref(), ""),
+            SirExpr::EnvAccess { field, .. } => format!("__env.{}", field),
+            SirExpr::CallValue {
+                callee,
+                args,
+                return_type,
+                params,
+            } => {
+                let signature = format!("fn({}) -> {}", params.join(", "), return_type);
+                let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
+                let call_args = if values.is_empty() {
+                    "env".to_string()
+                } else {
+                    format!("env, {}", values.join(", "))
+                };
+                let arms: Vec<String> = self
+                    .closure_enums
+                    .get(&signature)
+                    .map(|names| {
+                        (0..names.len())
+                            .map(|index| {
+                                format!(
+                                    ".V{} {{ env, code }} => code({})",
+                                    index, call_args
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                format!("match {} {{ {} }}", self.expr(callee), arms.join(", "))
+            }
             SirExpr::If {
                 condition,
                 then_expr,
@@ -1000,6 +1128,36 @@ impl BloodBackend {
         }
     }
 
+    /// A closure value: the variant of its signature's enum that carries this
+    /// closure's environment and its lifted function.
+    fn closure_value(&self, name: &str, env: Option<&SirExpr>, signature: &str) -> String {
+        let enum_name = if signature.is_empty() {
+            self.closure_enums
+                .iter()
+                .find(|(_, names)| names.iter().any(|n| n == name))
+                .map(|(sig, _)| closure_enum_name(sig))
+                .unwrap_or_else(|| "__NovaClosure".to_string())
+        } else {
+            closure_enum_name(signature)
+        };
+        let index = self
+            .closure_enums
+            .values()
+            .flat_map(|names| names.iter().position(|n| n == name))
+            .next()
+            .unwrap_or(0);
+        match env {
+            Some(env) => format!(
+                "{}.V{} {{ env: {}, code: {} }}",
+                enum_name,
+                index,
+                self.expr(env),
+                name
+            ),
+            None => format!("{}.V{} {{ env: (), code: {} }}", enum_name, index, name),
+        }
+    }
+
     /// `{ let y: i64 = 3; (y + 4) }` — Blood's block expression, on one line.
     ///
     /// `validate` has already refused anything but `let` and expression
@@ -1030,6 +1188,9 @@ impl BloodBackend {
     /// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
     fn blood_type(&self, typ: &str) -> String {
         let base = typ.trim();
+        if base.starts_with("fn(") {
+            return closure_enum_name(base);
+        }
         if is_array_type(base) {
             return "Vec<i64>".to_string();
         }
@@ -1102,6 +1263,8 @@ impl BloodBackend {
             }
             SirExpr::Typed { typ, .. } => typ.clone(),
             SirExpr::Block(_, Some(tail)) => self.infer_type(tail),
+            SirExpr::Typed { typ, .. } if typ.starts_with("fn(") => typ.clone(),
+            SirExpr::CallValue { return_type, .. } => return_type.clone(),
             SirExpr::If { then_expr, .. } => self.infer_type(then_expr),
             SirExpr::Assign { value, .. } => self.infer_type(value),
             SirExpr::Array(_) => "int[]".to_string(),
@@ -1282,6 +1445,24 @@ fn is_int(typ: &str) -> bool {
     matches!(typ, "int" | "i32" | "i64")
 }
 
+/// The enum one closure signature is carried by.
+///
+/// Blood stores a function value only as a `fn(T) -> R` pointer that captures
+/// nothing, so a NOVA closure — which captures through a generated environment
+/// struct — is a variant of an enum: the environment and the pointer together.
+/// One enum per signature, because two signatures cannot share a variant type.
+fn closure_enum_name(signature: &str) -> String {
+    let mut name = String::from("__NovaClosure");
+    for ch in signature.chars() {
+        if ch.is_ascii_alphanumeric() {
+            name.push(ch);
+        } else if !name.ends_with('_') {
+            name.push('_');
+        }
+    }
+    name
+}
+
 /// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
 fn blood_type_name(typ: &str) -> String {
     match typ.trim() {
@@ -1322,6 +1503,9 @@ fn is_supported_builtin(callee: &str) -> bool {
 /// is a borrow convention Blood makes explicit, and that is its own batch.
 fn is_supported_type(typ: &str, structs: &HashSet<&str>) -> bool {
     let base = typ.trim();
+    if base.starts_with("fn(") {
+        return true;
+    }
     if is_array_type(base) {
         return false;
     }
@@ -1564,6 +1748,163 @@ fn collect_mutated_expr(
             }
         }
         SirExpr::Literal(_) | SirExpr::Var(_) | SirExpr::EnvAccess { .. } | SirExpr::SizeOf(_) => {}
+    }
+}
+
+/// Every closure expression, grouped by its signature.
+///
+/// The signature is the `fn(..) -> ..` string the lowerer writes on the `Typed`
+/// node around the closure, and the same string the call site rebuilds from the
+/// `CallValue`'s parameter types and return type.
+fn collect_closures(program: &SirProgram) -> HashMap<String, Vec<String>> {
+    let mut enums: HashMap<String, Vec<String>> = HashMap::new();
+    for function in &program.functions {
+        collect_closures_stmts(&function.body, &mut enums);
+    }
+    enums
+}
+
+fn collect_closures_stmts(stmts: &[SirStatement], enums: &mut HashMap<String, Vec<String>>) {
+    for stmt in stmts {
+        match stmt.peel() {
+            SirStatement::Let { value, .. } => collect_closures_expr(value, enums),
+            SirStatement::Expr(expr) => collect_closures_expr(expr, enums),
+            SirStatement::Return(Some(expr)) => collect_closures_expr(expr, enums),
+            SirStatement::Return(None) => {}
+            SirStatement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                collect_closures_expr(condition, enums);
+                collect_closures_stmts(then_block, enums);
+                if let Some(else_block) = else_block {
+                    collect_closures_stmts(else_block, enums);
+                }
+            }
+            SirStatement::While { condition, body } => {
+                collect_closures_expr(condition, enums);
+                collect_closures_stmts(body, enums);
+            }
+            SirStatement::For { iterable, body, .. } => {
+                collect_closures_expr(iterable, enums);
+                collect_closures_stmts(body, enums);
+            }
+            SirStatement::Switch {
+                scrutinee,
+                cases,
+                default,
+            } => {
+                collect_closures_expr(scrutinee, enums);
+                for (constant, body) in cases {
+                    collect_closures_expr(constant, enums);
+                    collect_closures_stmts(body, enums);
+                }
+                if let Some(default) = default {
+                    collect_closures_stmts(default, enums);
+                }
+            }
+            SirStatement::Block(body) => collect_closures_stmts(body, enums),
+            SirStatement::Break | SirStatement::Continue => {}
+            SirStatement::Spanned(inner, _) => {
+                collect_closures_stmts(std::slice::from_ref(inner.as_ref()), enums)
+            }
+        }
+    }
+}
+
+fn collect_closures_expr(expr: &SirExpr, enums: &mut HashMap<String, Vec<String>>) {
+    match expr {
+        SirExpr::Typed { expr, typ } => {
+            if let SirExpr::Closure { name, .. } = expr.as_ref() {
+                if typ.starts_with("fn(") {
+                    let names = enums.entry(typ.clone()).or_default();
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+            }
+            collect_closures_expr(expr, enums);
+        }
+        SirExpr::Closure { env, .. } => {
+            if let Some(env) = env {
+                collect_closures_expr(env, enums);
+            }
+        }
+        SirExpr::CallValue { callee, args, .. } => {
+            collect_closures_expr(callee, enums);
+            for arg in args {
+                collect_closures_expr(arg, enums);
+            }
+        }
+        SirExpr::BinOp { left, right, .. } => {
+            collect_closures_expr(left, enums);
+            collect_closures_expr(right, enums);
+        }
+        SirExpr::UnaryOp { operand, .. } => collect_closures_expr(operand, enums),
+        SirExpr::Cast { value, .. }
+        | SirExpr::AddressOf(value)
+        | SirExpr::Deref(value)
+        | SirExpr::Assign { value, .. } => collect_closures_expr(value, enums),
+        SirExpr::Call { args, .. } => {
+            for arg in args {
+                collect_closures_expr(arg, enums);
+            }
+        }
+        SirExpr::If {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            collect_closures_expr(condition, enums);
+            collect_closures_expr(then_expr, enums);
+            if let Some(else_expr) = else_expr {
+                collect_closures_expr(else_expr, enums);
+            }
+        }
+        SirExpr::Block(stmts, tail) => {
+            collect_closures_stmts(stmts, enums);
+            if let Some(tail) = tail {
+                collect_closures_expr(tail, enums);
+            }
+        }
+        SirExpr::Array(items) | SirExpr::Tuple { items, .. } => {
+            for item in items {
+                collect_closures_expr(item, enums);
+            }
+        }
+        SirExpr::Index { array, index } => {
+            collect_closures_expr(array, enums);
+            collect_closures_expr(index, enums);
+        }
+        SirExpr::IndexAssign {
+            array,
+            index,
+            value,
+        } => {
+            collect_closures_expr(array, enums);
+            collect_closures_expr(index, enums);
+            collect_closures_expr(value, enums);
+        }
+        SirExpr::StringSlice { value, start, end } => {
+            collect_closures_expr(value, enums);
+            collect_closures_expr(start, enums);
+            collect_closures_expr(end, enums);
+        }
+        SirExpr::FieldAssign { object, value, .. } => {
+            collect_closures_expr(object, enums);
+            collect_closures_expr(value, enums);
+        }
+        SirExpr::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                collect_closures_expr(value, enums);
+            }
+        }
+        SirExpr::FieldAccess { object, .. } => collect_closures_expr(object, enums),
+        SirExpr::Literal(_)
+        | SirExpr::Var(_)
+        | SirExpr::EnvAccess { .. }
+        | SirExpr::SizeOf(_) => {}
     }
 }
 
@@ -2145,20 +2486,8 @@ mod tests {
         )]);
         assert_eq!(validate(&loop_), Err("a for loop over something that is not a range"));
 
-        // An array is supported as a local; as a parameter it is a borrow
-        // convention Blood makes explicit, which is its own batch.
-        // An array parameter is accepted now; a closure is still refused.
-        let closure = program(vec![function(
-            "main",
-            "void",
-            vec![SirStatement::Expr(SirExpr::Closure {
-                name: "lifted".to_string(),
-                env: None,
-            })],
-        )]);
-        assert_eq!(validate(&closure), Err("a closure"));
-
-        // A closure parameter is refused as a closure, not as an unsupported type.
+        // A closure and a closure parameter are accepted: a closure is a variant
+        // of the enum for its signature (the environment and the code pointer).
         let closure_param = program(vec![SirFunction {
             name: "main".to_string(),
             params: vec![SirParam {
@@ -2170,7 +2499,84 @@ mod tests {
             span: Span::default(),
             env_type: None,
         }]);
-        assert_eq!(validate(&closure_param), Err("a closure"));
+        assert_eq!(validate(&closure_param), Ok(()));
+    }
+
+    #[test]
+    fn a_closure_is_a_variant_of_its_signature_enum() {
+        let source = program(vec![
+            SirFunction {
+                name: "lifted".to_string(),
+                params: vec![SirParam {
+                    name: "x".to_string(),
+                    typ: "int".to_string(),
+                }],
+                return_type: Some("int".to_string()),
+                body: vec![SirStatement::Return(Some(SirExpr::BinOp {
+                    left: Box::new(SirExpr::EnvAccess {
+                        env_type: "__Env_0".to_string(),
+                        field: "base".to_string(),
+                    }),
+                    op: SirBinOp::Add,
+                    right: Box::new(SirExpr::Var("x".to_string())),
+                }))],
+                span: Span::default(),
+                env_type: Some("__Env_0".to_string()),
+            },
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Let {
+                        name: "f".to_string(),
+                        typ: Some("fn(int) -> int".to_string()),
+                        value: SirExpr::Typed {
+                            expr: Box::new(SirExpr::Closure {
+                                name: "lifted".to_string(),
+                                env: Some(Box::new(SirExpr::StructLiteral {
+                                    name: "__Env_0".to_string(),
+                                    fields: vec![(
+                                        "base".to_string(),
+                                        SirExpr::Literal(SirLiteral::Int(10)),
+                                    )],
+                                })),
+                            }),
+                            typ: "fn(int) -> int".to_string(),
+                        },
+                    },
+                    SirStatement::Expr(SirExpr::CallValue {
+                        callee: Box::new(SirExpr::Var("f".to_string())),
+                        args: vec![SirExpr::Literal(SirLiteral::Int(5))],
+                        return_type: "int".to_string(),
+                        params: vec!["int".to_string()],
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+
+        let mut program = source;
+        program.structs = vec![SirStruct {
+            name: "__Env_0".to_string(),
+            fields: vec![SirStructField {
+                name: "base".to_string(),
+                typ: "int".to_string(),
+            }],
+        }];
+
+        assert_eq!(validate(&program), Ok(()));
+        let code = BloodBackend::new().generate(&program);
+        assert!(code.contains("enum __NovaClosurefn_int_int {"), "{code}");
+        assert!(
+            code.contains("    V0 { env: __Env_0, code: fn(__Env_0, i64) -> i64 },"),
+            "{code}"
+        );
+        assert!(
+            code.contains("__NovaClosurefn_int_int.V0 { env: __Env_0 { base: 10 }, code: lifted }"),
+            "{code}"
+        );
+        assert!(code.contains("match f { .V0 { env, code } => code(env, 5) }"), "{code}");
+        assert!(code.contains("fn lifted(__env: __Env_0, x: i64) -> i64 {"), "{code}");
     }
 
     #[test]
