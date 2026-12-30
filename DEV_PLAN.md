@@ -44,7 +44,7 @@ the code and a CI run, and the run is named where it matters.
 | Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
-| **Test suite** | **357 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
+| **Test suite** | **358 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
 
 ---
 
@@ -575,7 +575,9 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
   representation decision rather than a bug.
 - `__builtin_*` OS and collection builtins resolve but trap through
   `nova_unsupported`.
-- `--release` selects an output directory; the compiler has no optimisation levels.
+- ~~`--release` selects an output directory; the compiler has no optimisation levels.~~
+  **Fixed**: `--opt 0..3` on `build`/`run` is handed to the C compiler (`-O<n>`); the
+  generated C is the same at every level.
 - The runtime crate is not linked to generated C; the C shim is.
 - A NOVA `static` becomes Rust `static mut`, and every read and write of it is
   wrapped in `unsafe`. That is what makes it compile at all — E0133 otherwise — and

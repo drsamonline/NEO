@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   workflow and config. It earns its keep when the pipeline needs a change it cannot make.
 
 ### Added
+- **`--opt 0..3` on `build` and `run`**, handed to the C compiler as `-O<n>`. The generated
+  C is the same at every level — only what the host compiler does with it changes — and a
+  level outside 0..=3 is refused rather than passed through. The DEV_PLAN limitation that
+  "the compiler has no optimisation levels" is closed.
 - **An SBOM: `tools/sbom.py` writes CycloneDX 1.5 from `Cargo.lock`** — 223 components,
   uploaded as an artifact by the `sbom` job in `security.yml`. `DEV_PLAN.md` listed it as
   open under the supply chain.

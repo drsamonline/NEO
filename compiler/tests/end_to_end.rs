@@ -193,6 +193,57 @@ fn hello_compiles_links_and_prints() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "Hello, NOVA\n");
 }
 
+/// `--opt` reaches the C compiler, and the program still runs.
+///
+/// The level changes what the host compiler does with the generated C and nothing
+/// about the C itself, so the only thing worth asserting is that the flag is
+/// accepted, the build succeeds and the program prints the same thing.
+#[test]
+fn opt_level_is_handed_to_the_c_compiler() {
+    if !c_compiler_available() {
+        eprintln!("skipping: no host C compiler available (set CC)");
+        return;
+    }
+
+    let dir = scratch("opt");
+    let source = dir.join("opt.nova");
+    let binary = dir.join("opt");
+    fs::write(&source, "print(6 * 7);\n").expect("write source");
+
+    let build = Command::new(compiler())
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--opt")
+        .arg("2")
+        .output()
+        .expect("run nova-compiler build --opt 2");
+    assert!(
+        build.status.success(),
+        "build --opt 2 failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let run = Command::new(&binary).output().expect("run built binary");
+    assert!(run.status.success(), "program exited with {}", run.status);
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+
+    // A level outside 0..=3 is refused rather than passed through to `cc`.
+    let bad = Command::new(compiler())
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(dir.join("opt-bad"))
+        .arg("--opt")
+        .arg("9")
+        .output()
+        .expect("run nova-compiler build --opt 9");
+    assert!(!bad.status.success(), "--opt 9 must be refused");
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown optimisation level"));
+}
+
 /// Compile a program that imports a standard-library module, run it, return stdout.
 ///
 /// The module is reached through `--module-root` — the flag `nova-pkg` passes for a

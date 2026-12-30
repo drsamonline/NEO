@@ -37,6 +37,7 @@ OPTIONS:
         --module-root <dir>  also search <dir> for `use`d modules; repeatable.
                           `nova-pkg` passes one per dependency.
         --target <name>   backend to emit: c (default), js, rust, wasm, or blood
+        --opt <0-3>       optimisation level handed to the C compiler on build/run (default 0)
         --error-format <f>  human (default) or json — one JSON object per
                             diagnostic on stdout, nothing on stderr
     -V, --version         print the compiler version
@@ -188,6 +189,11 @@ static JSON_DIAGNOSTICS: AtomicBool = AtomicBool::new(false);
 
 /// Set by `fmt --check`: report whether the file is formatted, and change nothing.
 static CHECK_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Set by `--opt`: the optimisation level handed to the C compiler. 0 leaves the
+/// generated C unoptimised, which is what a debugger wants and what the tests
+/// assume; `-O2` is what a program that runs a loop wants.
+static OPT_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Set by `--module-root`, repeatable. A dependency's source root arrives this way:
 /// `nova-pkg` reads `nova.toml` and passes one flag per dependency, so the compiler
@@ -389,6 +395,30 @@ fn parse_args(args: &[String]) -> (PathBuf, Option<PathBuf>, Target, Vec<String>
                     "human" => JSON_DIAGNOSTICS.store(false, Ordering::SeqCst),
                     other => die(&format!(
                         "unknown error format `{other}`: expected `human` or `json`"
+                    )),
+                }
+            }
+            "--opt" => {
+                i += 1;
+                match args.get(i).map(String::as_str) {
+                    Some("0") => OPT_LEVEL.store(0, Ordering::SeqCst),
+                    Some("1") => OPT_LEVEL.store(1, Ordering::SeqCst),
+                    Some("2") => OPT_LEVEL.store(2, Ordering::SeqCst),
+                    Some("3") => OPT_LEVEL.store(3, Ordering::SeqCst),
+                    Some(other) => die(&format!(
+                        "unknown optimisation level `{other}`: expected 0, 1, 2 or 3"
+                    )),
+                    None => die("`--opt` needs a level: 0, 1, 2 or 3"),
+                }
+            }
+            flag if flag.starts_with("--opt=") => {
+                match &flag["--opt=".len()..] {
+                    "0" => OPT_LEVEL.store(0, Ordering::SeqCst),
+                    "1" => OPT_LEVEL.store(1, Ordering::SeqCst),
+                    "2" => OPT_LEVEL.store(2, Ordering::SeqCst),
+                    "3" => OPT_LEVEL.store(3, Ordering::SeqCst),
+                    other => die(&format!(
+                        "unknown optimisation level `{other}`: expected 0, 1, 2 or 3"
                     )),
                 }
             }
@@ -714,6 +744,12 @@ fn build(input: &Path, output: Option<&Path>) -> PathBuf {
     // — the same reason `gdb` recommends this flag. The cost is one register and a few
     // instructions per call; the alternative is a `backtrace` that refuses on every program.
     link.arg("-fno-omit-frame-pointer");
+    // `--opt`: handed straight to the C compiler. The generated C is the same at
+    // every level — only what the host compiler does with it changes.
+    let opt = OPT_LEVEL.load(Ordering::SeqCst);
+    if opt > 0 && !cfg!(windows) {
+        link.arg(format!("-O{opt}"));
+    }
     link.arg(&c_path).arg(&runtime_c).arg("-o").arg(&binary);
     // The runtime shim calls `sqrt`, `sin` and friends, which live in libm on every
     // Unix. macOS folds them into libSystem and ignores `-lm`; MSVC has no `-lm` and
