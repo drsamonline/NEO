@@ -58,3 +58,25 @@ jobs:
         # reported separately so it can never be confused with a broken build.
         continue-on-error: true
         run: cargo deny check advisories
+
+  # What exactly was in the build, in a form other tools read. `cargo-deny` keeps
+  # the licence claim true; this answers a different question, and `DEV_PLAN.md`
+  # listed it as open. The lockfile is the input: it is committed and needs no
+  # network, so the SBOM describes what the build resolved.
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # was @v4
+
+      - name: Generate the SBOM from Cargo.lock
+        run: |
+          set -eu
+          python3 tools/sbom.py > sbom.cdx.json
+          python3 -c 'import json; d = json.load(open("sbom.cdx.json")); assert d["bomFormat"] == "CycloneDX"; assert len(d["components"]) > 0; print(len(d["components"]), "component(s)")'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # was @v4
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90

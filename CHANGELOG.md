@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **An SBOM: `tools/sbom.py` writes CycloneDX 1.5 from `Cargo.lock`** — 223 components,
+  uploaded as an artifact by the `sbom` job in `security.yml`. `DEV_PLAN.md` listed it as
+  open under the supply chain.
 - **A declared MSRV: `rust-version = "1.70"`** in `[workspace.package]`, with an `msrv` job in
   `ci.yml` that runs `cargo check --workspace --all-targets` on 1.70.0 — a declaration that
   is a check. `Option::is_some_and` (1.70) is the newest std API the workspace uses.
