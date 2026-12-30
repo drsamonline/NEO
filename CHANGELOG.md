@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **Binary expressions carry their own span.** `parse_or` … `parse_shift` wrap each `Expr::Binary`
+  in `Expr::Spanned` from the start of the level's first token to the end of the last consumed
+  one, so a diagnostic about an operand points at that expression instead of the enclosing one.
+  A literal or identifier leaf still has no span of its own.
 - **LSP: local names resolve through a scope map.** `scopes_of`/`resolve` in `lsp/src/main.rs`
   walk the brace scopes of a document, so a use inside a block resolves to the `let` in
   that block (or to the parameter), not to the first declaration of the name in the file.

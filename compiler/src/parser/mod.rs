@@ -999,28 +999,31 @@ impl Parser {
     }
     
     fn parse_or(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_and()?;
         
         while self.match_token(TokenKind::Or) || self.match_token(TokenKind::Pipe) {
             let right = self.parse_and()?;
-            expr = Expr::Binary(Box::new(expr), BinOp::Or, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), BinOp::Or, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
     }
     
     fn parse_and(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_equality()?;
         
         while self.match_token(TokenKind::And) || self.match_token(TokenKind::Ampersand) {
             let right = self.parse_equality()?;
-            expr = Expr::Binary(Box::new(expr), BinOp::And, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), BinOp::And, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
     }
     
     fn parse_equality(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_comparison()?;
         
         while self.match_token(TokenKind::EqualEqual) || self.match_token(TokenKind::NotEqual) {
@@ -1030,13 +1033,14 @@ impl Parser {
                 BinOp::Ne
             };
             let right = self.parse_comparison()?;
-            expr = Expr::Binary(Box::new(expr), op, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), op, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
     }
     
     fn parse_comparison(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_term()?;
         
         while self.match_token(TokenKind::Less) || self.match_token(TokenKind::LessEqual) ||
@@ -1049,13 +1053,14 @@ impl Parser {
                 _ => unreachable!(),
             };
             let right = self.parse_term()?;
-            expr = Expr::Binary(Box::new(expr), op, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), op, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
     }
     
     fn parse_term(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_shift()?;
         
         while self.match_token(TokenKind::Plus) || self.match_token(TokenKind::Minus) {
@@ -1065,7 +1070,7 @@ impl Parser {
                 BinOp::Sub
             };
             let right = self.parse_shift()?;
-            expr = Expr::Binary(Box::new(expr), op, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), op, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
@@ -1073,6 +1078,7 @@ impl Parser {
 
     /// `<<` and `>>`, binding tighter than `+`/`-`.
     fn parse_shift(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_range()?;
 
         while self.match_token(TokenKind::LeftShift) || self.match_token(TokenKind::RightShift) {
@@ -1082,7 +1088,7 @@ impl Parser {
                 BinOp::Shr
             };
             let right = self.parse_range()?;
-            expr = Expr::Binary(Box::new(expr), op, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), op, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
 
         Ok(expr)
@@ -1100,6 +1106,7 @@ impl Parser {
     }
     
     fn parse_factor(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
         let mut expr = self.parse_unary()?;
         
         while self.match_token(TokenKind::Star) || self.match_token(TokenKind::Slash) || self.match_token(TokenKind::Percent) {
@@ -1110,7 +1117,7 @@ impl Parser {
                 _ => unreachable!(),
             };
             let right = self.parse_unary()?;
-            expr = Expr::Binary(Box::new(expr), op, Box::new(right));
+            expr = Expr::Spanned(Box::new(Expr::Binary(Box::new(expr), op, Box::new(right))), Span::new(start.start, self.previous_span().end));
         }
         
         Ok(expr)
@@ -1568,6 +1575,28 @@ mod tests {
     fn parses_glob_use_and_block_constants() {
         assert_parses("use core.*;");
         assert_parses("fn f() { const HEX: string = \"00\"; print(HEX); }");
+    }
+
+    #[test]
+    fn a_binary_expression_carries_its_own_span() {
+        // The defect this pins: `parse_expr` wrapped the whole expression, so every
+        // binary node inside it had no span of its own and a diagnostic about an
+        // operand pointed at the enclosing expression instead.
+        let source = "fn main() {\n    let x = 1 + 2;\n}";
+        let program = parse_source(source).expect("program should parse");
+        let function = match &program.items[0] {
+            Item::Function(function) => function,
+            other => panic!("expected a function, got {other:?}"),
+        };
+        let block = function.body.as_ref().expect("body");
+        let statement = block.statements.first().expect("a let statement");
+        let Statement::Let(let_stmt) = statement else {
+            panic!("expected a let statement, got {statement:?}");
+        };
+        let init = let_stmt.init.as_ref().expect("an initialiser");
+        let span = init.span();
+        assert_eq!(span.start.line, 2, "the binary expression's span was {span:?}");
+        assert!(span.start.column > 1, "it starts at the expression, not the line: {span:?}");
     }
 
     #[test]

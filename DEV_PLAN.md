@@ -44,7 +44,7 @@ the code and a CI run, and the run is named where it matters.
 | Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
-| **Test suite** | **361 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
+| **Test suite** | **362 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
 
 ---
 
@@ -536,9 +536,10 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
 - Source may be UTF-8, including in comments, identifiers and string literals.
   Non-ASCII *output* is compared byte-for-byte across backends by
   `tests/parity/unicode_string.nova`.
-- Expression spans are recorded for expressions the parser returns from
-  `parse_expr`; an operand inside a larger expression falls back to the enclosing
-  span.
+- ~~Expression spans are recorded for expressions the parser returns from `parse_expr`; an
+  operand inside a larger expression falls back to the enclosing span.~~ **Partly fixed**: each
+  binary node now carries its own span (`parse_or` … `parse_shift`), so a diagnostic about an
+  operand points at that operand's expression; a literal or identifier leaf still has none.
 - Tuples lower to generated `NovaTuple_*` structs; closures are lifted functions
   over a heap environment, captures copied by value.
 - Generics are monomorphised from concrete call sites; an unbound type parameter
