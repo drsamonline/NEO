@@ -569,16 +569,15 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
 - ~~A tag test is emitted against a plain ordinal.~~ **Fixed**: `enum_payloads` has an
   entry for every declared enum, empty when nothing carries data, so `contains_key` was
   true for a payload-free enum. The test is now "has at least one payload".
-- **Arrays hold `int` only.** `NovaArray` is `{ int *data; len; cap; }`, so `[String]`
-  cannot work — `stdlib/text`'s `join(strings: [String], ...)` passes an `int` where a
-  `char *` is wanted. This is the last thing stopping `stdlib/text`, and it is a
-  representation decision rather than a bug.
+- ~~**Arrays hold `int` only.**~~ **Fixed**: the header is chosen by the element type —
+  `NovaArray` (int), `NovaArray_string` (`char *`), `NovaArray_float`, `NovaArray_array`
+  — and `compiler/tests/end_to_end.rs` has a `[String]` program whose element is read
+  back as a string. `stdlib/text`'s `join(strings: [String], ...)` compiles.
 - `__builtin_*` OS and collection builtins resolve but trap through
   `nova_unsupported`.
 - ~~`--release` selects an output directory; the compiler has no optimisation levels.~~
   **Fixed**: `--opt 0..3` on `build`/`run` is handed to the C compiler (`-O<n>`); the
   generated C is the same at every level.
-- The runtime crate is not linked to generated C; the C shim is.
 - A NOVA `static` becomes Rust `static mut`, and every read and write of it is
   wrapped in `unsafe`. That is what makes it compile at all — E0133 otherwise — and
   `tests/parity/statics.nova` pins it across all four backends. It is a limitation

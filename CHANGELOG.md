@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   smoke test; `dist` would add a PR-time release check at the cost of its own generated
   workflow and config. It earns its keep when the pipeline needs a change it cannot make.
 
+### Changed
+- **Two stale entries in `DEV_PLAN.md`'s "Known limitations" removed.** "Arrays hold `int`
+  only" was already false — the header is chosen by element type (`NovaArray_string`,
+  `NovaArray_float`, `NovaArray_array`) and a `[String]` program is in the end-to-end
+  tests — and "the runtime crate is not linked to generated C" describes a crate deleted
+  on 2026-11-26 (ADR 0021).
+
 ### Added
 - **`--opt 0..3` on `build` and `run`**, handed to the C compiler as `-O<n>`. The generated
   C is the same at every level — only what the host compiler does with it changes — and a
