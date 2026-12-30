@@ -40,11 +40,11 @@ the code and a CI run, and the run is named where it matters.
 | Runtime crate | ❌ deleted 2026-11-26 (ADR 0021) — nothing depended on it; generated C links the shim in `compiler/src/runtime.rs` | ADR 0021 |
 | Standard library | ⚠️ 4 modules, **249 of 249 functions usable** — the table is generated, not typed; a `[float]` array is still `NovaArray` of `int` (ADR 0006) | `stdlib/README.md`, `tools/stdlib-check.py` |
 | Package manager | ⚠️ `init`/`build`/`run` real; **path and git dependencies resolve and are importable**; registry **refuses** rather than mocking; **`nova.lock` pins git dependencies**; **transitive dependencies resolve**, and one name for two places is refused | `pkg` tests, `deps.rs` |
-| Language server | ⚠️ diagnostics real; definition and references return exact identifier spans, but resolve names textually — shadowing is not distinguished | `lsp` tests, `navigation_stdio.rs` |
+| Language server | ⚠️ diagnostics real; definition and references return exact identifier spans and resolve local names through a brace-scope map — a `let` in an enclosing block or a parameter wins, so shadowing is distinguished; a field name that matches a local is still not told apart | `lsp` tests, `navigation_stdio.rs` |
 | Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
-| **Test suite** | **358 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
+| **Test suite** | **361 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
 
 ---
 

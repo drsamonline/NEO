@@ -54,13 +54,12 @@ struct Backend {
 // Definition and references work on the compiler's own tokens, so every range is
 // the exact span of an identifier rather than a whole line.
 //
-// What this is not: a resolver. Two identifiers with the same text are treated as
-// the same symbol, so shadowing in nested scopes is not distinguished, and a field
-// name that happens to match a local is not told apart from it. Doing that needs a
-// lossless syntax tree with a scope map — the Stage 4 work in `DEV_PLAN.md`. This
-// is the honest token-level version, and it is exact about *where*, which the
-// previous implementation was not: it returned the whole line, starting at column
-// zero, for any line containing the text `fn name`.
+// Local names resolve through a brace-scope map (`scopes_of`, `resolve`): a `let`
+// in an enclosing block, or a parameter, is what a use inside it resolves to, so
+// shadowing is distinguished. What is still token-level: a field name that matches
+// a local, and a name declared outside every scope the cursor is in (the
+// `declaration_of` fallback). A full resolver needs the lossless syntax tree of the
+// Stage 4 work in `DEV_PLAN.md`.
 
 /// Every token of a document, with the compiler's spans.
 fn tokens_of(source: &str) -> Vec<Token> {
@@ -217,6 +216,143 @@ fn declaration_of<'a>(tokens: &'a [Token], name: &str) -> Option<&'a Token> {
         .map(|pair| &pair[1])
 }
 
+/// One brace-delimited scope: what was declared in it, and its parent.
+struct Scope {
+    parent: Option<usize>,
+    start: usize,
+    end: usize,
+    /// `(name, index of the identifier that declares it)`
+    declarations: Vec<(String, usize)>,
+}
+
+/// The scopes of one document, from its tokens.
+///
+/// A `let` (or `fn`, `struct`, …) name is declared in the scope that encloses it;
+/// a function's parameters are declared in the scope its body opens. That is
+/// enough to tell a `let x` inside a block from the `let x` outside it, which the
+/// token-level lookup could not do: it returned the first declaration of the name
+/// anywhere in the file.
+fn scopes_of(tokens: &[Token]) -> Vec<Scope> {
+    let mut scopes = vec![Scope {
+        parent: None,
+        start: 0,
+        end: tokens.len(),
+        declarations: Vec::new(),
+    }];
+    let mut stack: Vec<usize> = vec![0];
+    let mut pending_params: Vec<(String, usize)> = Vec::new();
+    let mut in_signature = false;
+
+    let mut index = 0;
+    while index < tokens.len() {
+        match &tokens[index].kind {
+            TokenKind::LBrace => {
+                let parent = *stack.last().unwrap_or(&0);
+                let id = scopes.len();
+                scopes.push(Scope {
+                    parent: Some(parent),
+                    start: index,
+                    end: tokens.len(),
+                    declarations: std::mem::take(&mut pending_params),
+                });
+                stack.push(id);
+                in_signature = false;
+            }
+            TokenKind::RBrace => {
+                if let Some(id) = stack.pop() {
+                    scopes[id].end = index;
+                }
+            }
+            TokenKind::LParen if in_signature => {
+                // The parameter list of a function: every identifier inside it is a
+                // declaration in the scope the body opens.
+                let mut depth = 0usize;
+                let mut cursor = index;
+                while cursor < tokens.len() {
+                    match &tokens[cursor].kind {
+                        TokenKind::LParen => depth += 1,
+                        TokenKind::RParen => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        TokenKind::Identifier(name) => {
+                            pending_params.push((name.clone(), cursor));
+                        }
+                        _ => {}
+                    }
+                    cursor += 1;
+                }
+                index = cursor;
+                in_signature = false;
+            }
+            kind if introduces_declaration(kind) => {
+                if matches!(kind, TokenKind::Fn) {
+                    in_signature = true;
+                }
+                let mut cursor = index + 1;
+                while matches!(
+                    tokens.get(cursor).map(|token| &token.kind),
+                    Some(TokenKind::Mut)
+                ) {
+                    cursor += 1;
+                }
+                if let Some(TokenKind::Identifier(name)) = tokens.get(cursor).map(|t| &t.kind) {
+                    let owner = *stack.last().unwrap_or(&0);
+                    scopes[owner].declarations.push((name.clone(), cursor));
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    scopes
+}
+
+/// The declaration a reference at `index` resolves to: the nearest enclosing scope
+/// that declares the name at or before it.
+fn resolve(tokens: &[Token], scopes: &[Scope], index: usize, name: &str) -> Option<usize> {
+    let _ = tokens;
+    let mut innermost: Option<usize> = None;
+    for (id, scope) in scopes.iter().enumerate() {
+        if scope.start < index && index <= scope.end {
+            if innermost.is_none() || scope.start > scopes[innermost.unwrap()].start {
+                innermost = Some(id);
+            }
+        }
+    }
+    let mut current = innermost;
+    while let Some(id) = current {
+        let scope = &scopes[id];
+        let mut best: Option<usize> = None;
+        for (declared, at) in &scope.declarations {
+            if declared == name && *at <= index {
+                if best.is_none() || *at > best.unwrap() {
+                    best = Some(*at);
+                }
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
+        current = scope.parent;
+    }
+    None
+}
+
+/// The token index under a cursor position, if it is an identifier.
+fn identifier_index_at(tokens: &[Token], position: Position) -> Option<usize> {
+    tokens.iter().position(|token| {
+        matches!(token.kind, TokenKind::Identifier(_))
+            && to_lsp(token).is_some_and(|range| {
+                range.start.line == position.line
+                    && range.start.character <= position.character
+                    && position.character <= range.end.character
+            })
+    })
+}
+
 /// Every identifier token with this text.
 fn occurrences_of<'a>(tokens: &'a [Token], name: &str) -> Vec<&'a Token> {
     tokens
@@ -293,6 +429,19 @@ impl Backend {
         let current = documents.get(uri)?;
         let tokens = tokens_of(&current.content);
         let name = identifier_at(&tokens, position)?.lexeme.clone();
+
+        // Scope-aware first: a `let` in an enclosing block wins over a `let` of the
+        // same name elsewhere in the file. The token-level lookup below is the
+        // fallback for a name declared outside every scope the cursor is in.
+        let scopes = scopes_of(&tokens);
+        if let Some(at) = identifier_index_at(&tokens, position) {
+            if let Some(declared) = resolve(&tokens, &scopes, at, &name) {
+                return Some(Location {
+                    uri: uri.clone(),
+                    range: to_lsp(&tokens[declared])?,
+                });
+            }
+        }
 
         if let Some(declaration) = declaration_of(&tokens, &name) {
             return Some(Location {
@@ -596,10 +745,23 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        let declaration = declaration_of(&tokens, &name).map(|token| token.span);
+        // Which declaration this cursor is on: resolved through the scope map, so
+        // only occurrences that mean the same symbol are returned.
+        let scopes = scopes_of(&tokens);
+        let target = identifier_index_at(&tokens, position)
+            .and_then(|at| resolve(&tokens, &scopes, at, &name));
+        let declaration = target
+            .map(|at| tokens[at].span)
+            .or_else(|| declaration_of(&tokens, &name).map(|token| token.span));
         let mut locations: Vec<Location> = occurrences_of(&tokens, &name)
             .into_iter()
             .filter(|token| {
+                if let Some(target) = target {
+                    let index = tokens.iter().position(|other| std::ptr::eq(other, *token));
+                    if index.and_then(|index| resolve(&tokens, &scopes, index, &name)) != Some(target) {
+                        return false;
+                    }
+                }
                 // `include_declaration` is the editor's preference, and honouring
                 // it is what stops "rename" from offering to rename the
                 // declaration twice.
@@ -738,6 +900,59 @@ async fn main() -> std::io::Result<()> {
         .await;
     
     Ok(())
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::{resolve, scopes_of, tokens_of};
+
+    /// The declaration a use of `name` at its `nth` occurrence resolves to.
+    fn resolves_to(source: &str, name: &str, nth: usize) -> Option<usize> {
+        let tokens = tokens_of(source);
+        let scopes = scopes_of(&tokens);
+        let mut seen = 0;
+        for (index, token) in tokens.iter().enumerate() {
+            if let crate::TokenKind::Identifier(text) = &token.kind {
+                if text == name {
+                    if seen == nth {
+                        return resolve(&tokens, &scopes, index, name);
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_let_in_an_enclosing_block_wins_over_one_elsewhere() {
+        // The defect this replaces: `declaration_of` returned the first declaration
+        // of the name in the file, so the `x` in the inner block resolved outside it.
+        let source = "fn main() {\n    let x: int = 1;\n    {\n        let x: int = 2;\n        print(x);\n    }\n}\n";
+        // Occurrences of `x`: 0 the outer let, 1 the inner let, 2 the use.
+        let outer = resolves_to(source, "x", 0).expect("the outer declaration");
+        let inner = resolves_to(source, "x", 1).expect("the inner declaration");
+        let used = resolves_to(source, "x", 2).expect("the use");
+        assert_ne!(outer, inner, "two declarations are two symbols");
+        assert_eq!(used, inner, "the use inside the block resolves to the inner let");
+    }
+
+    #[test]
+    fn a_use_after_the_block_resolves_to_the_outer_let() {
+        let source = "fn main() {\n    let x: int = 1;\n    {\n        let x: int = 2;\n        print(x);\n    }\n    print(x);\n}\n";
+        let outer = resolves_to(source, "x", 0).expect("the outer declaration");
+        let used = resolves_to(source, "x", 3).expect("the use after the block");
+        assert_eq!(used, outer);
+    }
+
+    #[test]
+    fn a_parameter_is_a_declaration_in_the_body_scope() {
+        let source = "fn double(x: int) -> int {\n    return x * 2;\n}\n";
+        // 0 is the parameter, 1 is the use.
+        let parameter = resolves_to(source, "x", 0).expect("the parameter");
+        let used = resolves_to(source, "x", 1).expect("the use");
+        assert_eq!(used, parameter);
+    }
 }
 
 #[cfg(test)]

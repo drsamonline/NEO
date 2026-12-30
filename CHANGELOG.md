@@ -20,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **LSP: local names resolve through a scope map.** `scopes_of`/`resolve` in `lsp/src/main.rs`
+  walk the brace scopes of a document, so a use inside a block resolves to the `let` in
+  that block (or to the parameter), not to the first declaration of the name in the file.
+  Definition and references both use it; a field name that matches a local is still not
+  told apart.
 - **`--opt 0..3` on `build` and `run`**, handed to the C compiler as `-O<n>`. The generated
   C is the same at every level — only what the host compiler does with it changes — and a
   level outside 0..=3 is refused rather than passed through. The DEV_PLAN limitation that
