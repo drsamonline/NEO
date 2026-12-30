@@ -339,6 +339,17 @@ fn scopes_of(tokens: &[Token]) -> Vec<Scope> {
 /// that declares the name at or before it.
 fn resolve(tokens: &[Token], scopes: &[Scope], index: usize, name: &str) -> Option<usize> {
     let _ = tokens;
+    // A declaration resolves to itself — including a parameter, whose token sits
+    // before the scope it opens.
+    for scope in scopes {
+        if scope
+            .declarations
+            .iter()
+            .any(|(declared, at)| declared == name && *at == index)
+        {
+            return Some(index);
+        }
+    }
     let mut innermost: Option<usize> = None;
     for (id, scope) in scopes.iter().enumerate() {
         if scope.start < index && index <= scope.end {
