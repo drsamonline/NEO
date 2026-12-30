@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
+### Changed
+- **Stage 6 closed: `dist` (cargo-dist) considered and declined**, in writing and with the
+  reason — the hand-written release pipeline already does archives, checksums and a packaged
+  smoke test; `dist` would add a PR-time release check at the cost of its own generated
+  workflow and config. It earns its keep when the pipeline needs a change it cannot make.
+
 ### Added
 - **An SBOM: `tools/sbom.py` writes CycloneDX 1.5 from `Cargo.lock`** — 223 components,
   uploaded as an artifact by the `sbom` job in `security.yml`. `DEV_PLAN.md` listed it as

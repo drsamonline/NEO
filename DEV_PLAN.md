@@ -336,9 +336,14 @@ direction.
   That is the criterion this section set — "a tag produces a published release with
   three platform archives" — and it is met. `gh release view v0.7.0` is the evidence;
   this line said ⬜ for five days after it was true.
-- ⬜ Adopt `dist` (formerly cargo-dist) once the pipeline is proven, if it earns its
-  keep: it generates the archives, the checksums and a PR-time check of the release
-  process, at the cost of a dependency on its own conventions.
+- ✅ **`dist` (formerly cargo-dist): considered and declined.** The hand-written pipeline
+  is proven — a dry run, then `v0.7.0` onward publishing three archives with checksums —
+  and it does the three things `dist` would generate: archives, checksums, and a smoke
+  test of the packaged compiler. What it would add is a PR-time check of the release
+  process; what it would cost is a generated workflow and `dist-workspace.toml` whose
+  conventions are a second thing to keep in step with `release.yml`. It earns its keep
+  when the hand-written pipeline needs a change it cannot make — a fourth target, an
+  installer, a different archive format — not before.
 
 **Done when:** a tag produces a published release with three platform archives, and
 the packaged compiler compiles hello world on each.
