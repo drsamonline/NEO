@@ -240,20 +240,35 @@ fn scopes_of(tokens: &[Token]) -> Vec<Scope> {
         declarations: Vec::new(),
     }];
     let mut stack: Vec<usize> = vec![0];
-    let mut pending_params: Vec<(String, usize)> = Vec::new();
+    let mut pending_params: Option<Vec<(String, usize)>> = None;
     let mut in_signature = false;
 
     let mut index = 0;
     while index < tokens.len() {
         match &tokens[index].kind {
             TokenKind::LBrace => {
+                // A function body reuses the scope its parameter list opened: the
+                // parameters belong to it, and they were declared before the brace.
+                if let Some(params) = pending_params.take() {
+                    if !params.is_empty() {
+                        let parent = *stack.last().unwrap_or(&0);
+                        let id = scopes.len();
+                        scopes.push(Scope {
+                            parent: Some(parent),
+                            start: index,
+                            end: tokens.len(),
+                            declarations: params,
+                        });
+                        stack.push(id);
+                    }
+                }
                 let parent = *stack.last().unwrap_or(&0);
                 let id = scopes.len();
                 scopes.push(Scope {
                     parent: Some(parent),
                     start: index,
                     end: tokens.len(),
-                    declarations: std::mem::take(&mut pending_params),
+                    declarations: Vec::new(),
                 });
                 stack.push(id);
                 in_signature = false;
@@ -266,6 +281,7 @@ fn scopes_of(tokens: &[Token]) -> Vec<Scope> {
             TokenKind::LParen if in_signature => {
                 // The parameter list of a function: every identifier inside it is a
                 // declaration in the scope the body opens.
+                let mut params: Vec<(String, usize)> = Vec::new();
                 let mut depth = 0usize;
                 let mut cursor = index;
                 while cursor < tokens.len() {
@@ -277,19 +293,28 @@ fn scopes_of(tokens: &[Token]) -> Vec<Scope> {
                                 break;
                             }
                         }
+                        // A parameter is `name: type`; the type name is an
+                        // identifier too and is not a declaration.
                         TokenKind::Identifier(name) => {
-                            pending_params.push((name.clone(), cursor));
+                            if matches!(
+                                tokens.get(cursor + 1).map(|token| &token.kind),
+                                Some(TokenKind::Colon)
+                            ) {
+                                params.push((name.clone(), cursor));
+                            }
                         }
                         _ => {}
                     }
                     cursor += 1;
                 }
+                pending_params = Some(params);
                 index = cursor;
                 in_signature = false;
             }
             kind if introduces_declaration(kind) => {
                 if matches!(kind, TokenKind::Fn) {
                     in_signature = true;
+                    pending_params = None;
                 }
                 let mut cursor = index + 1;
                 while matches!(
