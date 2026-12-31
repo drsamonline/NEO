@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.9.0] - 2026-12-31
+
+The Blood backend, and the holes around it filled: a fifth target, a scope-aware
+language server, spans on every expression, an MSRV that is checked, an SBOM, and
+`--opt`.
+
 ### Changed
 - **Stage 6 closed: `dist` (cargo-dist) considered and declined**, in writing and with the
   reason — the hand-written release pipeline already does archives, checksums and a packaged
