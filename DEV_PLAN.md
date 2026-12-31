@@ -548,7 +548,7 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
 - `match` supports literals, string literals, `Enum.Variant`, bindings and guards.
   A variant with more than one payload is **refused by the semantic analyser** (one payload
   per variant is what the payload struct has room for) rather than lowered half-way.
-- Arrays are `NovaArray` with `int` elements, bounds-checked at runtime.
+- Arrays are bounds-checked at runtime, and the header follows the element type: `NovaArray` (int), `NovaArray_string`, `NovaArray_float`, `NovaArray_array`.
 - ~~**`Option<T>` has three payload slots — `int`, `double`, `char*` — and no struct
   payload.**~~ **Fixed** (the follow-up in [ADR 0003](docs/adr/0003-option-payload.md)): the
   lowerer emits one `Option_<payload>` struct per payload type — `tag` plus a `payload`
