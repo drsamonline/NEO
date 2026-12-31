@@ -44,7 +44,7 @@ the code and a CI run, and the run is named where it matters.
 | Debugger | ⚠️ **`run` traces, `break <function>` and `break <file:line>` insert a real `int3`, `backtrace` walks the frame chain** — all reporting `.nova` lines (ADR 0016); `print 0xADDRESS` reads memory; PIE binaries need the program started first; **`print <name>` reads a local's name, type and location from `.debug_info`** (ADR 0023) | `dbg` tests |
 | VS Code extension | ✅ manifest, LSP client, TextMate grammar, language configuration; `tsc` and `vsce package` in CI | `extension.yml`, `tools/extension-check.py` |
 | Language spec | ✅ 25 of 25 chapters written | `docs/language/README.md` |
-| **Test suite** | **363 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
+| **Test suite** | **364 `#[test]` functions, 0 failing** — counted by `tools/status.py`, not typed here | `docs/status.json` |
 
 ---
 
@@ -546,7 +546,8 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
 - Generics are monomorphised from concrete call sites; an unbound type parameter
   falls back to `int`.
 - `match` supports literals, string literals, `Enum.Variant`, bindings and guards.
-  A variant with more than one payload is not lowered.
+  A variant with more than one payload is **refused by the semantic analyser** (one payload
+  per variant is what the payload struct has room for) rather than lowered half-way.
 - Arrays are `NovaArray` with `int` elements, bounds-checked at runtime.
 - **`Option<T>` has three payload slots — `int`, `double`, `char*` — and no struct
   payload.** So `Option<Struct>` cannot be represented, which is why `stdlib/io`'s

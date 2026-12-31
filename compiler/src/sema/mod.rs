@@ -400,6 +400,26 @@ impl SemanticAnalyzer {
             Item::Impl(impl_block) => {
                 self.check_impl_block(impl_block);
             }
+            Item::Enum(enum_def) => {
+                // The lowerer takes `fields.first()` and the payload struct has one
+                // slot per variant, so a second payload field was silently dropped.
+                // Saying so beats lowering half a variant.
+                for variant in &enum_def.variants {
+                    if let Some(fields) = &variant.fields {
+                        if fields.len() > 1 {
+                            self.diagnostics.push(
+                                Diagnostic::error(format!(
+                                    "variant `{}.{}` has {} payload fields; NOVA lowers one payload per variant",
+                                    enum_def.name,
+                                    variant.name,
+                                    fields.len()
+                                ))
+                                .with_span(variant.span),
+                            );
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -1818,6 +1838,19 @@ mod tests {
         assert!(
             msgs.iter()
                 .any(|m| m.contains("returns `bool`") && m.contains("`int`")),
+            "unexpected diagnostics: {msgs:?}"
+        );
+    }
+
+    #[test]
+    fn a_variant_with_two_payload_fields_is_reported() {
+        // The lowerer takes `fields.first()` and the payload struct has one slot per
+        // variant, so the second field used to be dropped in silence.
+        let analyzer = analyze("enum Pair {\n    One(int, int),\n}\n");
+        let msgs = messages(&analyzer);
+        assert!(analyzer.diagnostics.has_errors(), "expected an error");
+        assert!(
+            msgs.iter().any(|m| m.contains("payload fields")),
             "unexpected diagnostics: {msgs:?}"
         );
     }

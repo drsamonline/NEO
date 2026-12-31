@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **A variant with more than one payload field is a diagnostic.** The lowerer took
+  `fields.first()` and the payload struct has one slot per variant, so a second payload was
+  dropped in silence; the semantic analyser now reports it.
 - **LSP: a field access resolves to the field, not to a local of the same name.** A dot
   before the identifier sends `definition` to the struct field declaration
   (`field_declaration_of`); two structs with a field of the same name are not told apart.
