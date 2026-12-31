@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **A primary expression carries its own span.** `parse_primary` is a wrapper that spans what
+  it consumed, so a literal or identifier leaf inside a larger expression is a span of its
+  own; the three parser sites and the sema's call-type inference that matched on a primary's
+  kind unwrap `Spanned` first.
 - **Binary expressions carry their own span.** `parse_or` … `parse_shift` wrap each `Expr::Binary`
   in `Expr::Spanned` from the start of the level's first token to the end of the last consumed
   one, so a diagnostic about an operand points at that expression instead of the enclosing one.

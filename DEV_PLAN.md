@@ -537,9 +537,10 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
   Non-ASCII *output* is compared byte-for-byte across backends by
   `tests/parity/unicode_string.nova`.
 - ~~Expression spans are recorded for expressions the parser returns from `parse_expr`; an
-  operand inside a larger expression falls back to the enclosing span.~~ **Partly fixed**: each
-  binary node now carries its own span (`parse_or` … `parse_shift`), so a diagnostic about an
-  operand points at that operand's expression; a literal or identifier leaf still has none.
+  operand inside a larger expression falls back to the enclosing span.~~ **Fixed**: every
+  binary node carries its own span (`parse_or` … `parse_shift`) and every primary expression
+  does too (`parse_primary`), so a literal, identifier, call, index or field access is a span
+  of its own; the whole expression still carries the enclosing span from `parse_expr`.
 - Tuples lower to generated `NovaTuple_*` structs; closures are lifted functions
   over a heap environment, captures copied by value.
 - Generics are monomorphised from concrete call sites; an unbound type parameter
