@@ -1210,7 +1210,9 @@ impl SemanticAnalyzer {
                 UnOp::Neg => self.infer_expr_type(inner),
                 _ => None,
             },
-            Expr::Call(callee, _args) => match callee.as_ref() {
+            // The callee is a primary expression and carries its own span, so it is
+            // matched unspanned.
+            Expr::Call(callee, _args) => match callee.unspanned() {
                 Expr::Identifier(name) if name == "Some" => None,
                 Expr::Identifier(name) => {
                     if let Some(builtin) = builtin_return_type(name) {
