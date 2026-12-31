@@ -389,6 +389,43 @@ fn identifier_index_at(tokens: &[Token], position: Position) -> Option<usize> {
     })
 }
 
+/// The declaration of a struct field with this name: an identifier followed by `:`
+/// inside a struct body.
+///
+/// `value.field` is not the local `field`: the dot says which one it is, and the
+/// token-level lookup could not see the difference.
+fn field_declaration_of<'a>(tokens: &'a [Token], name: &str) -> Option<&'a Token> {
+    let mut in_struct = false;
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match &token.kind {
+            TokenKind::Struct => in_struct = true,
+            TokenKind::LBrace if in_struct => {
+                depth += 1;
+                if depth == 1 {
+                    continue;
+                }
+            }
+            TokenKind::RBrace if in_struct => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    in_struct = false;
+                }
+            }
+            TokenKind::Identifier(text) if in_struct && text == name => {
+                if matches!(
+                    tokens.get(index + 1).map(|next| &next.kind),
+                    Some(TokenKind::Colon)
+                ) {
+                    return Some(token);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Every identifier token with this text.
 fn occurrences_of<'a>(tokens: &'a [Token], name: &str) -> Vec<&'a Token> {
     tokens
@@ -470,6 +507,17 @@ impl Backend {
         // same name elsewhere in the file. The token-level lookup below is the
         // fallback for a name declared outside every scope the cursor is in.
         let scopes = scopes_of(&tokens);
+        // `value.field`: the dot says this is a field, not a local of the same name.
+        if let Some(at) = identifier_index_at(&tokens, position) {
+            if at > 0 && matches!(tokens[at - 1].kind, TokenKind::Dot) {
+                if let Some(field) = field_declaration_of(&tokens, &name) {
+                    return Some(Location {
+                        uri: uri.clone(),
+                        range: to_lsp(field)?,
+                    });
+                }
+            }
+        }
         if let Some(at) = identifier_index_at(&tokens, position) {
             if let Some(declared) = resolve(&tokens, &scopes, at, &name) {
                 return Some(Location {
@@ -979,6 +1027,16 @@ mod scope_tests {
         let outer = resolves_to(source, "x", 0).expect("the outer declaration");
         let used = resolves_to(source, "x", 3).expect("the use after the block");
         assert_eq!(used, outer);
+    }
+
+    #[test]
+    fn a_field_access_finds_the_struct_field_not_a_local() {
+        // `p.x` is the field: the dot says so, and a local of the same name is a
+        // different symbol.
+        let source = "struct Point {\n    x: int,\n    y: int,\n}\n\nfn main() {\n    let x: int = 1;\n    let p = Point { x: 2, y: 3 };\n    print(p.x);\n}\n";
+        let tokens = crate::tokens_of(source);
+        let field = crate::field_declaration_of(&tokens, "x").expect("the field declaration");
+        assert_eq!(field.span.start.line, 2, "the struct's field, not the local");
     }
 
     #[test]

@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **LSP: a field access resolves to the field, not to a local of the same name.** A dot
+  before the identifier sends `definition` to the struct field declaration
+  (`field_declaration_of`); two structs with a field of the same name are not told apart.
 - **A primary expression carries its own span.** `parse_primary` is a wrapper that spans what
   it consumed, so a literal or identifier leaf inside a larger expression is a span of its
   own; the three parser sites and the sema's call-type inference that matched on a primary's
