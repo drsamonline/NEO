@@ -24,6 +24,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   on 2026-11-26 (ADR 0021).
 
 ### Added
+- **LSP: the receiver's declared type picks the struct whose field a `value.field` is.**
+  `variable_type` reads the type from `let p: Point = …`, `let p = Point { … }` or a
+  parameter, and `field_declaration_in_struct` looks the field up in that struct; the
+  first-match lookup stays as the fallback.
 - **A variant with more than one payload field is a diagnostic.** The lowerer took
   `fields.first()` and the payload struct has one slot per variant, so a second payload was
   dropped in silence; the semantic analyser now reports it.

@@ -426,6 +426,67 @@ fn field_declaration_of<'a>(tokens: &'a [Token], name: &str) -> Option<&'a Token
     None
 }
 
+/// The field declaration of `field` inside `struct_name`, when the struct is declared
+/// in this document.
+///
+/// Two structs can declare a field of the same name; the receiver's declared type is
+/// what says which one a `value.field` means.
+fn field_declaration_in_struct<'a>(
+    tokens: &'a [Token],
+    struct_name: &str,
+    field: &str,
+) -> Option<&'a Token> {
+    let mut index = 0;
+    while index + 1 < tokens.len() {
+        if matches!(tokens[index].kind, TokenKind::Struct) {
+            if let TokenKind::Identifier(declared) = &tokens[index + 1].kind {
+                if declared == struct_name {
+                    let mut cursor = index + 2;
+                    let mut depth = 0usize;
+                    while cursor < tokens.len() {
+                        match &tokens[cursor].kind {
+                            TokenKind::LBrace => depth += 1,
+                            TokenKind::RBrace => {
+                                depth = depth.saturating_sub(1);
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            TokenKind::Identifier(text) if depth == 1 && text == field => {
+                                if matches!(
+                                    tokens.get(cursor + 1).map(|token| &token.kind),
+                                    Some(TokenKind::Colon)
+                                ) {
+                                    return Some(&tokens[cursor]);
+                                }
+                            }
+                            _ => {}
+                        }
+                        cursor += 1;
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The type a variable was declared with: `let p: Point = ...`, `let p = Point { .. }`
+/// or a parameter `p: Point`.
+fn variable_type(tokens: &[Token], scopes: &[Scope], at: usize, name: &str) -> Option<String> {
+    let declared = resolve(tokens, scopes, at, name)?;
+    match tokens.get(declared + 1).map(|token| token.kind.clone()) {
+        Some(TokenKind::Colon) | Some(TokenKind::Assign) => {
+            match tokens.get(declared + 2).map(|token| token.kind.clone()) {
+                Some(TokenKind::Identifier(typ)) => Some(typ),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Every identifier token with this text.
 fn occurrences_of<'a>(tokens: &'a [Token], name: &str) -> Vec<&'a Token> {
     tokens
@@ -509,7 +570,20 @@ impl Backend {
         let scopes = scopes_of(&tokens);
         // `value.field`: the dot says this is a field, not a local of the same name.
         if let Some(at) = identifier_index_at(&tokens, position) {
-            if at > 0 && matches!(tokens[at - 1].kind, TokenKind::Dot) {
+            if at >= 2 && matches!(tokens[at - 1].kind, TokenKind::Dot) {
+                // Two structs can declare the same field name: the receiver's declared
+                // type picks one, and the first match is the fallback.
+                if let TokenKind::Identifier(receiver) = &tokens[at - 2].kind {
+                    let receiver = receiver.clone();
+                    if let Some(typ) = variable_type(&tokens, &scopes, at, &receiver) {
+                        if let Some(field) = field_declaration_in_struct(&tokens, &typ, &name) {
+                            return Some(Location {
+                                uri: uri.clone(),
+                                range: to_lsp(field)?,
+                            });
+                        }
+                    }
+                }
                 if let Some(field) = field_declaration_of(&tokens, &name) {
                     return Some(Location {
                         uri: uri.clone(),
@@ -1037,6 +1111,14 @@ mod scope_tests {
         let tokens = crate::tokens_of(source);
         let field = crate::field_declaration_of(&tokens, "x").expect("the field declaration");
         assert_eq!(field.span.start.line, 2, "the struct's field, not the local");
+    }
+
+    #[test]
+    fn the_receivers_type_picks_which_structs_field_it_is() {
+        let source = "struct A {\n    x: int,\n}\n\nstruct B {\n    x: int,\n}\n\nfn main() {\n    let b: B = B { x: 1 };\n    print(b.x);\n}\n";
+        let tokens = crate::tokens_of(source);
+        let field = crate::field_declaration_in_struct(&tokens, "B", "x").expect("B.x");
+        assert_eq!(field.span.start.line, 6, "B's field, not A's");
     }
 
     #[test]
