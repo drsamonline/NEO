@@ -7,7 +7,7 @@ is unverified it says so.
 
 | | |
 |---|---|
-| Release | **v0.8.4** — three platform archives with SHA-256, each carrying all four binaries |
+| Release | **v0.9.0** — three platform archives with SHA-256, each carrying all four binaries |
 
 **Numbers are not kept here.** This table used to carry the commit, the test count, the coverage
 figure and the ADR count; all four were stale within a day, because they change on every merge
@@ -24,7 +24,7 @@ and nothing measured them in this file. What is stable lives in `docs/status.jso
 | | |
 |---|---|
 | `master` | `7d817f6` |
-| Release | **v0.8.4**, published 2026-11-28, verified by downloading the Linux archive and its SHA-256 |
+| Release | **v0.9.0**, published 2026-12-31, three archives with SHA-256 |
 | Tests | **345** |
 | Parity programs | **11**, every one compared across all four backends |
 | ADRs | **24**, all accepted or closed — none proposed |

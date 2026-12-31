@@ -10,6 +10,8 @@ Nothing yet.
 
 ## [0.9.0] - 2026-12-31
 
+Published: three platform archives with SHA-256 checksums, each carrying all four binaries.
+
 The Blood backend, and the holes around it filled: a fifth target, a scope-aware
 language server, spans on every expression, an MSRV that is checked, an SBOM, and
 `--opt`.
