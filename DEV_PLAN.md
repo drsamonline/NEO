@@ -549,10 +549,11 @@ downloaded here, compiled a program that `use math;` and printed `4 3 3 1024` wi
   A variant with more than one payload is **refused by the semantic analyser** (one payload
   per variant is what the payload struct has room for) rather than lowered half-way.
 - Arrays are `NovaArray` with `int` elements, bounds-checked at runtime.
-- **`Option<T>` has three payload slots — `int`, `double`, `char*` — and no struct
-  payload.** So `Option<Struct>` cannot be represented, which is why `stdlib/io`'s
-  `fopen -> Option<File>` cannot compile. The emitted C is
-  `(Option){ .tag = 0, .payload_i = (File){ ... } }`.
+- ~~**`Option<T>` has three payload slots — `int`, `double`, `char*` — and no struct
+  payload.**~~ **Fixed** (the follow-up in [ADR 0003](docs/adr/0003-option-payload.md)): the
+  lowerer emits one `Option_<payload>` struct per payload type — `tag` plus a `payload`
+  field of the payload's own type — so `stdlib/io`'s `fopen -> Option<File>` compiles, and
+  `tools/stdlib-check.py` counts all 249 functions usable.
 - ~~A global initialised with a call is not a constant expression.~~ **Fixed**: such
   globals are declared zeroed and assigned at the top of `main`, in declaration order
   — [ADR 0004](docs/adr/0004-deferred-global-initialisers.md). A static backing array

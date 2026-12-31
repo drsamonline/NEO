@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   workflow and config. It earns its keep when the pipeline needs a change it cannot make.
 
 ### Changed
+- **The `Option<Struct>` entry in `DEV_PLAN.md`'s "Known limitations" was stale too.**
+  `Option` is monomorphised per payload type (`Option_<payload>`, `tag` + a `payload` field
+  of the payload's own type — the follow-up ADR 0003 promised), and `stdlib/io`'s
+  `Option<File>` compiles; `tools/stdlib-check.py` counts all 249 functions usable.
 - **Two stale entries in `DEV_PLAN.md`'s "Known limitations" removed.** "Arrays hold `int`
   only" was already false — the header is chosen by element type (`NovaArray_string`,
   `NovaArray_float`, `NovaArray_array`) and a `[String]` program is in the end-to-end
