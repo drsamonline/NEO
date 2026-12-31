@@ -24,7 +24,7 @@ Transforms source code into tokens:
 
 ---
 
-### 2. Parser (1,615 lines) ✅
+### 2. Parser (1,629 lines) ✅
 **Location**: `compiler/src/parser/mod.rs`
 
 Recursive descent parser building AST:

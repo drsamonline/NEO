@@ -1172,7 +1172,7 @@ impl Parser {
                 // callee is still in hand, rather than as a pass over the whole tree: `Result`
                 // already exists as a user-declarable enum, and this adds no second way to
                 // express it — only a shorter spelling. ADR 0022.
-                if let Expr::Identifier(name) = &expr {
+                if let Expr::Identifier(name) = expr.unspanned() {
                     if name == "Ok" || name == "Err" {
                         USES_RESULT_SUGAR.store(true, std::sync::atomic::Ordering::SeqCst);
                         expr = Expr::Field(
@@ -1196,7 +1196,7 @@ impl Parser {
                 self.expect(TokenKind::RBracket, "Expected ']' after index")?;
                 
                 expr = Expr::Index(Box::new(expr), Box::new(index));
-            } else if matches!(expr, Expr::Identifier(_)) && self.struct_literal_ahead() {
+            } else if matches!(expr.unspanned(), Expr::Identifier(_)) && self.struct_literal_ahead() {
                 expr = self.parse_struct_literal(expr)?;
             } else {
                 break;
@@ -1220,9 +1220,12 @@ impl Parser {
     }
 
     fn parse_struct_literal(&mut self, callee: Expr) -> Result<Expr, ()> {
-        let name = match callee {
-            Expr::Identifier(name) => name,
-            other => return Ok(other),
+        let name = match callee.unspanned() {
+            Expr::Identifier(name) => Some(name.clone()),
+            _ => None,
+        };
+        let Some(name) = name else {
+            return Ok(callee);
         };
         self.expect(TokenKind::LBrace, "Expected '{' after struct name")?;
 
@@ -1373,7 +1376,18 @@ impl Parser {
         }
     }
     
+    /// A primary expression carries its own span, so a literal or identifier leaf
+    /// is a span of its own inside a larger expression.
     fn parse_primary(&mut self) -> Result<Expr, ()> {
+        let start = self.peek().span.clone();
+        let expr = self.parse_primary_inner()?;
+        Ok(Expr::Spanned(
+            Box::new(expr),
+            Span::new(start.start, self.previous_span().end),
+        ))
+    }
+
+    fn parse_primary_inner(&mut self) -> Result<Expr, ()> {
         if self.match_token(TokenKind::True) {
             return Ok(Expr::Literal(Literal::Bool(true)));
         }
