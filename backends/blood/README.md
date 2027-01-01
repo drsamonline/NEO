@@ -80,9 +80,10 @@ name.
 closure, and Blood's rule is that a *capturing* closure goes straight into a call whose
 parameter is written `f: T -> R`. So the one shape a NOVA closure could take here is a
 closure literal in an argument position — not a stored, returned or compared value, and
-not one whose body prints (`service_wiring`: a `fn` callback holds no services). That
-would cover `apply(|n| n * 2, 21)` and not `closures.nova`, which stores and returns
-closures.
+not one whose body prints (`service_wiring`: a `fn` callback holds no services). That is now emitted: `fn(int) -> int` parameters become `i64 -> i64`, a closure literal in
+that argument becomes `{ n => lifted(env, n) }`, a call through a parameter is `f(x)` and a
+captured variable is `__env.field`. A closure stored in a binding, returned or compared is
+still refused — `closures.nova` stays refused for that reason.
 
 **An array parameter is a borrow Blood makes explicit at both ends.** A function that
 writes through one is `fn bump(mut xs: Vec<i64>)` and the call is `bump(mut a)`; one that

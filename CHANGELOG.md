@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
+### Added
+- **Blood backend: a closure literal that goes straight into a call.** `fn(...) -> ...`
+  parameter types are emitted as Blood function types (`i64 -> i64`), a closure literal in
+  that argument as `{ n => lifted(env, n) }`, a call through the parameter as `f(x)` and a
+  captured variable as `__env.field`. A closure stored in a binding, returned or compared is
+  still refused.
+
 ### Changed
 - **`backends/blood/README.md` records the one closure shape Blood allows**: a closure
   literal in a call argument whose parameter is `T -> R` — checked against two real Blood
