@@ -157,9 +157,6 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
         if !reachable.contains(&function.name) {
             continue;
         }
-        if function.env_type.is_some() {
-            return Err("a closure");
-        }
         if let Some(ret) = function.return_type.as_deref() {
             if !is_supported_type(ret, &structs) {
                 return Err("a return type outside int, bool, string, void and a struct");
@@ -173,9 +170,6 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             // this type": a user who writes `f: fn(int) -> int` should be told
             // what the backend cannot do, and `closures.nova` was the case that
             // reported the wrong name.
-            if param.typ.trim().starts_with("fn(") {
-                return Err("a closure");
-            }
             // An array parameter is supported: it is a `Vec<i64>`, and Blood's
             // borrow convention (`mut v: Vec<i64>` when the function writes
             // through it) is emitted from `mutated_params`.
@@ -291,6 +285,24 @@ fn validate_expr(
             }
             let param_types = signatures.get(callee.as_str()).cloned().unwrap_or_default();
             for (index, arg) in args.iter().enumerate() {
+                // A closure that goes straight into a call is the one closure shape
+                // Blood allows: the parameter is written `T -> R`, and only the
+                // environment expression is checked here.
+                let closure_slot = param_types
+                    .get(index)
+                    .is_some_and(|typ| typ.trim().starts_with("fn("));
+                if closure_slot {
+                    let inner = match arg {
+                        SirExpr::Typed { expr, .. } => Some(expr.as_ref()),
+                        other => Some(other),
+                    };
+                    if let Some(SirExpr::Closure { env, .. }) = inner {
+                        if let Some(env) = env {
+                            validate_expr(env, known, structs, signatures)?;
+                        }
+                        continue;
+                    }
+                }
                 // `&x` / `*x` around an array argument is the lowerer's borrow
                 // marker for a by-reference parameter. It is transparent here: a
                 // Blood `Vec` is a handle and its borrow is written `mut`.
@@ -387,8 +399,14 @@ fn validate_expr(
             }
             Ok(())
         }
-        SirExpr::Closure { .. } | SirExpr::EnvAccess { .. } | SirExpr::CallValue { .. } => {
-            Err("a closure")
+        SirExpr::Closure { .. } => Err("a closure"),
+        SirExpr::EnvAccess { .. } => Ok(()),
+        SirExpr::CallValue { callee, args, .. } => {
+            validate_expr(callee, known, structs, signatures)?;
+            for arg in args {
+                validate_expr(arg, known, structs, signatures)?;
+            }
+            Ok(())
         }
         SirExpr::SizeOf(_) => Err("sizeof"),
         SirExpr::Cast { .. } => Err("a cast"),
@@ -428,6 +446,8 @@ pub struct BloodBackend {
     /// Global names, and the functions that touch one (directly or by calling one).
     globals: HashSet<String>,
     uses_globals: HashSet<String>,
+    /// Lifted closure name -> (parameter names, whether it has an environment).
+    lifted: HashMap<String, (Vec<String>, bool)>,
 }
 
 impl BloodBackend {
@@ -442,6 +462,7 @@ impl BloodBackend {
             mut_params: HashMap::new(),
             globals: HashSet::new(),
             uses_globals: HashSet::new(),
+            lifted: HashMap::new(),
         }
     }
 
@@ -460,6 +481,21 @@ impl BloodBackend {
         self.printing = printing_functions(program);
         self.structs = program.structs.iter().map(|s| s.name.clone()).collect();
         self.mut_params = mutated_params(program);
+        self.lifted = program
+            .functions
+            .iter()
+            .filter(|f| f.env_type.is_some())
+            .map(|f| {
+                let has_env = f
+                    .env_type
+                    .as_deref()
+                    .is_some_and(|env| self.structs.contains(env));
+                (
+                    f.name.clone(),
+                    (f.params.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), has_env),
+                )
+            })
+            .collect();
         self.globals = program.globals.iter().map(|g| g.name.clone()).collect();
         self.uses_globals = global_functions(program);
 
@@ -517,7 +553,13 @@ impl BloodBackend {
             self.local_types.insert(param.name.clone(), param.typ.clone());
         }
 
-        let params: Vec<String> = func
+        let mut params: Vec<String> = Vec::new();
+        if let Some(env_type) = &func.env_type {
+            if self.structs.contains(env_type) {
+                params.push(format!("__env: {}", self.blood_type(env_type)));
+            }
+        }
+        let declared: Vec<String> = func
             .params
             .iter()
             .enumerate()
@@ -535,6 +577,7 @@ impl BloodBackend {
                 )
             })
             .collect();
+        params.extend(declared);
         let ret = func
             .return_type
             .clone()
@@ -840,7 +883,18 @@ impl BloodBackend {
                     format!("{} = {}", target, self.expr(value))
                 }
             }
-            SirExpr::Typed { expr, .. } => self.expr(expr),
+            SirExpr::Typed { expr, .. } => {
+                if let SirExpr::Closure { name, env } = expr.as_ref() {
+                    self.closure_literal(name, env.as_deref())
+                } else {
+                    self.expr(expr)
+                }
+            }
+            SirExpr::EnvAccess { field, .. } => format!("__env.{}", field),
+            SirExpr::CallValue { callee, args, .. } => {
+                let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
+                format!("{}({})", self.expr(callee), values.join(", "))
+            }
             SirExpr::If {
                 condition,
                 then_expr,
@@ -1030,6 +1084,9 @@ impl BloodBackend {
     /// A NOVA type name in Blood: an array is a `Vec<i64>`, a struct keeps its name.
     fn blood_type(&self, typ: &str) -> String {
         let base = typ.trim();
+        if base.starts_with("fn(") {
+            return self.blood_fn_type(base);
+        }
         if is_array_type(base) {
             return "Vec<i64>".to_string();
         }
@@ -1037,6 +1094,50 @@ impl BloodBackend {
             return base.to_string();
         }
         blood_type_name(base)
+    }
+
+    /// `fn(int, string) -> bool` as a Blood function type: `(i64, str) -> bool`.
+    fn blood_fn_type(&self, typ: &str) -> String {
+        let inner = typ.trim().trim_start_matches("fn(");
+        let Some((params, rest)) = inner.split_once(')') else {
+            return "() -> ()".to_string();
+        };
+        let params: Vec<String> = if params.trim().is_empty() {
+            Vec::new()
+        } else {
+            params.split(',').map(|p| self.blood_type(p.trim())).collect()
+        };
+        let ret = rest.trim().trim_start_matches("->").trim();
+        let ret = if ret.is_empty() || is_void(ret) {
+            "()".to_string()
+        } else {
+            self.blood_type(ret)
+        };
+        if params.len() == 1 {
+            format!("{} -> {}", params[0], ret)
+        } else {
+            format!("({}) -> {}", params.join(", "), ret)
+        }
+    }
+
+    /// A closure literal that goes straight into a call: Blood allows a capturing
+    /// closure only in an argument whose parameter is written `T -> R`.
+    fn closure_literal(&self, name: &str, env: Option<&SirExpr>) -> String {
+        let Some((params, has_env)) = self.lifted.get(name) else {
+            return format!("{{ => {}() }}", name);
+        };
+        let mut args: Vec<String> = Vec::new();
+        if *has_env {
+            if let Some(env) = env {
+                args.push(self.expr(env));
+            }
+        }
+        args.extend(params.iter().cloned());
+        if params.len() == 1 {
+            format!("{{ {} => {}({}) }}", params[0], name, args.join(", "))
+        } else {
+            format!("{{ ({}) => {}({}) }}", params.join(", "), name, args.join(", "))
+        }
     }
 
     /// A Blood index is a `u64`; NOVA's is an `int`.
@@ -1322,6 +1423,9 @@ fn is_supported_builtin(callee: &str) -> bool {
 /// is a borrow convention Blood makes explicit, and that is its own batch.
 fn is_supported_type(typ: &str, structs: &HashSet<&str>) -> bool {
     let base = typ.trim();
+    if base.starts_with("fn(") {
+        return true;
+    }
     if is_array_type(base) {
         return false;
     }
@@ -2158,7 +2262,8 @@ mod tests {
         )]);
         assert_eq!(validate(&closure), Err("a closure"));
 
-        // A closure parameter is refused as a closure, not as an unsupported type.
+        // A closure parameter is accepted: Blood writes it `T -> R`, and a closure
+        // literal in an argument position goes straight into the call.
         let closure_param = program(vec![SirFunction {
             name: "main".to_string(),
             params: vec![SirParam {
@@ -2170,7 +2275,96 @@ mod tests {
             span: Span::default(),
             env_type: None,
         }]);
-        assert_eq!(validate(&closure_param), Err("a closure"));
+        assert_eq!(validate(&closure_param), Ok(()));
+    }
+
+    #[test]
+    fn a_closure_goes_straight_into_a_call_and_nowhere_else() {
+        // `fn apply(f: fn(int) -> int, x: int) -> int { f(x) }` called with a closure
+        // literal: `apply({ n => lifted(n) }, 21)`. A closure stored in a binding is
+        // still refused — Blood has no `fn` value that captures.
+        let lifted = SirFunction {
+            name: "__closure_1".to_string(),
+            params: vec![SirParam {
+                name: "n".to_string(),
+                typ: "int".to_string(),
+            }],
+            return_type: Some("int".to_string()),
+            body: vec![SirStatement::Return(Some(SirExpr::BinOp {
+                left: Box::new(SirExpr::Var("n".to_string())),
+                op: SirBinOp::Mul,
+                right: Box::new(SirExpr::Literal(SirLiteral::Int(2))),
+            }))],
+            span: Span::default(),
+            env_type: None,
+        };
+        let apply = SirFunction {
+            name: "apply".to_string(),
+            params: vec![
+                SirParam {
+                    name: "f".to_string(),
+                    typ: "fn(int) -> int".to_string(),
+                },
+                SirParam {
+                    name: "x".to_string(),
+                    typ: "int".to_string(),
+                },
+            ],
+            return_type: Some("int".to_string()),
+            body: vec![SirStatement::Return(Some(SirExpr::CallValue {
+                callee: Box::new(SirExpr::Var("f".to_string())),
+                args: vec![SirExpr::Var("x".to_string())],
+                return_type: "int".to_string(),
+                params: vec!["int".to_string()],
+            }))],
+            span: Span::default(),
+            env_type: None,
+        };
+        let closure = SirExpr::Typed {
+            expr: Box::new(SirExpr::Closure {
+                name: "__closure_1".to_string(),
+                env: None,
+            }),
+            typ: "fn(int) -> int".to_string(),
+        };
+        let calling = program(vec![
+            lifted,
+            apply,
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Expr(SirExpr::Call {
+                        callee: "apply".to_string(),
+                        args: vec![closure.clone(), SirExpr::Literal(SirLiteral::Int(21))],
+                    }),
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+        assert_eq!(validate(&calling), Ok(()));
+        let code = BloodBackend::new().generate(&calling);
+        assert!(code.contains("f: i64 -> i64"), "{code}");
+        assert!(code.contains("apply({ n => __closure_1(n) }, 21)"), "{code}");
+        assert!(code.contains("return f(x)"), "{code}");
+
+        // Stored in a binding: still refused.
+        let stored = program(vec![
+            lifted.clone(),
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Let {
+                        name: "g".to_string(),
+                        typ: Some("fn(int) -> int".to_string()),
+                        value: closure,
+                    },
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+        assert_eq!(validate(&stored), Err("a closure"));
     }
 
     #[test]
