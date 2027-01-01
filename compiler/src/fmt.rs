@@ -340,7 +340,7 @@ mod tests {
     fn a_long_call_is_broken_at_its_commas() {
         // The layout prettier and prettyplease share: a list that does not fit on one
         // line gets one element per line, indented one level.
-        let arguments = (0..20).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+        let arguments = (0..60).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
         let source = format!("fn main() {{\n    print({arguments});\n}}\n");
         let formatted = format(&source);
         assert!(
