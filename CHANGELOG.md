@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **Blood backend: a closure that captures nothing and prints nothing can be stored.**
+  The printing set is threaded through `validate_expr` and `validate_statements`, so a
+  closure that prints is still refused (a callback holds no services) and one that
+  captures is refused too; a stored closure's type is written `fn(T) -> R`, a parameter's
+  `T -> R` — probed with `blood check`. `float_closure_inferred.nova` now passes: 14
+  checked, 2 held.
 - **`nova fmt` breaks a long line at its own commas.** A line over 100 columns with a
   bracketed list is laid out one element per line, indented one level, closing bracket
   back at the line's indent — the layout prettier, biome and prettyplease share. It
