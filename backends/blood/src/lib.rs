@@ -2328,7 +2328,7 @@ mod tests {
             typ: "fn(int) -> int".to_string(),
         };
         let calling = program(vec![
-            lifted,
+            lifted.clone(),
             apply,
             function(
                 "main",
