@@ -1,6 +1,6 @@
 //! Blood backend for the Nova compiler.
 //!
-//! Lowers SIR to Blood source — `anomalyco/blood`, MIT, v0.0.26 (2026-12-28).
+//! Lowers SIR to Blood source — `anomalyco/blood`, MIT, v0.0.30 (2026-12-28).
 //! Blood is pre-alpha: no backward compatibility before 1.0, and breaking changes
 //! between patch releases. The version this file was written against is pinned by
 //! archive SHA-256 in `.github/workflows/blood.yml`; a Blood release that changes

@@ -11,7 +11,7 @@
 C is the reference the other three are measured against.
 
 Blood (`anomalyco/blood`, MIT) went public on 2026-12-22 as a systems language with a
-self-hosting compiler, and v0.0.26 was published on 2026-12-28. It is early pre-alpha: the
+self-hosting compiler, and v0.0.30 was published on 2026-12-28. It is early pre-alpha: the
 README says it will change a lot, with no backward compatibility before 1.0, and one patch
 release (0.0.23 → 0.0.24) shipped 135 migration rules.
 
@@ -25,7 +25,7 @@ exactly the way the other three are bounded:
 
 1. **The subset is what `validate` accepts.** Everything else is refused by name, never
    emitted as a placeholder.
-2. **The Blood release is pinned** — v0.0.26, linux-x86_64, by SHA-256, in
+2. **The Blood release is pinned** — v0.0.30, linux-x86_64, by SHA-256, in
    `.github/workflows/blood.yml`. A version bump is its own commit.
 3. **The acceptance check is `blood check`** over every program in `examples/` the backend
    accepts. A refusal is counted as *held*, not as a pass.

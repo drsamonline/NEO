@@ -97,7 +97,7 @@ offsets, and the host bridge all change. Nothing in `examples/`, `tests/parity/`
 library uses one, so it is refused rather than built for a construct nothing asks for. The closures
 and string-slicing refusals are the same kind of statement: a limit that is named, not a bug.
 
-**Blood refuses.** The Blood backend was written against Blood v0.0.26 (2026-12-28), which is
+**Blood refuses.** The Blood backend was written against Blood v0.0.30 (2026-12-28), which is
 pre-alpha with no backward-compatibility promise, and its workflow pins the archive by SHA-256.
 The subset it accepts is ints, bools, floats, strings, `print`, arithmetic, `if`, `while`,
 functions, recursion, structs and tuples, `for` over a range, `match`, and `int` arrays — as

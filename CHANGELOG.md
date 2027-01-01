@@ -25,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
   still refused.
 
 ### Changed
+- **The Blood pin moves to v0.0.30** (published 2027-01-01), SHA-256 updated in
+  `blood.yml`; the docs that named v0.0.26 follow.
 - **`backends/blood/README.md` records the one closure shape Blood allows**: a closure
   literal in a call argument whose parameter is `T -> R` — checked against two real Blood
   packages (`php-parser-in-blood`, `blood-html5`), neither of which stores a closure. It

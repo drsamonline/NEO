@@ -1,7 +1,7 @@
 name: Blood backend
 
 # The Blood backend emits a package for the Blood compiler (anomalyco/blood,
-# v0.0.26, MIT, pre-alpha). Blood is a moving target — no backward compatibility
+# v0.0.30, MIT, pre-alpha). Blood is a moving target — no backward compatibility
 # before 1.0 — so the release archive is pinned here by version and SHA-256, and
 # a version bump is its own commit.
 #
@@ -27,12 +27,12 @@ jobs:
 
       - run: cargo build -p nova-compiler
 
-      - name: Install Blood 0.0.26
+      - name: Install Blood 0.0.30
         run: |
           set -euo pipefail
-          url="https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz"
+          url="https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz"
           curl -fsSL "$url" -o blood.tar.gz
-          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  blood.tar.gz" | sha256sum -c -
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  blood.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.blood"
           tar -xzf blood.tar.gz -C "$HOME/.blood"
           chmod -R go-w "$HOME/.blood"

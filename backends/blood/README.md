@@ -2,7 +2,7 @@
 
 Emits one `.blood` file from SIR: a Blood package source for
 [`anomalyco/blood`](https://github.com/anomalyco/blood), the systems language from
-Anomaly (the OpenCode company). Written against **Blood v0.0.26** (2026-12-28).
+Anomaly (the OpenCode company). Written against **Blood v0.0.30** (2026-12-28).
 
 Blood is pre-alpha: no backward compatibility before 1.0, and breaking changes between
 patch releases. `.github/workflows/blood.yml` pins the release archive by SHA-256, and

@@ -392,12 +392,12 @@ backend: it starts as a **subset with a real `validate`**, and it never emits a
 placeholder.
 
 **What Blood is, as of this plan.** `anomalyco/blood`, MIT, by Anomaly (the
-OpenCode company). v0.0.26, published 2026-12-28. Pre-alpha: no backward
+OpenCode company). v0.0.30, published 2026-12-28. Pre-alpha: no backward
 compatibility before 1.0, and breaking changes between patch releases (0.0.23 to
 0.0.24 shipped 135 migration rules). Pin the version and the archive SHA-256 in
 the workflow; a backend against a moving language is a backend with a date on it.
 
-**What was checked before any code was written** (2026-12-29, blood 0.0.26,
+**What was checked before any code was written** (2026-12-29, blood 0.0.30,
 linux-x86_64, SHA-256 `48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6`):
 
 | NOVA construct | Blood form | Checked by |
@@ -419,7 +419,7 @@ slot**, so the emitter writes annotations the Rust backend does not.
 |---|---|---|
 | B0 | Reconcile this file's stale rows against `CHANGELOG` 0.8.1–0.8.4: the debugger's `print <name>` is done, the runtime crate is deleted, the stdlib count | the status table matches `docs/status.json` and the changelog |
 | B1 | `backends/blood` crate — `BloodBackend::generate`, `validate`, `--target blood`, a `doctor` row — subset: int/bool/str, `print`, arithmetic, `if`, `while`, functions, recursion | `blood check` passes on `examples/hello.nova` and `examples/fibonacci.nova` in CI |
-| B2 | `blood.yml` job: download blood 0.0.26 linux-x86_64, verify SHA-256, emit, `blood build`, run, diff stdout against the C reference | ✅ 11 programs `blood check` (5 examples, 6 parity programs), 5 held by name; the 5 examples print what the C reference prints and exit the same way — `blood.yml`, two steps |
+| B2 | `blood.yml` job: download blood 0.0.30 linux-x86_64, verify SHA-256, emit, `blood build`, run, diff stdout against the C reference | ✅ 11 programs `blood check` (5 examples, 6 parity programs), 5 held by name; the 5 examples print what the C reference prints and exit the same way — `blood.yml`, two steps |
 | B3 | arrays, structs, tuples, globals (`static`), `match`, range-`for` | ✅ arrays as locals and as parameters (with Blood's `mut` borrow convention), structs, tuples, `match`, range-`for`, `int` globals as a stateful service (`__NovaGlobals` + layer + `provide` in `main`) |
 | B4 | closures and floats — the two constructs the Rust backend needed the most machinery for (`Rc<dyn Fn>` environments, `print_float`) | 🟡 floats: `f64`, whole numbers written `2.0`, `print` through `std.text.show`; closures refused — a Blood stored closure cannot capture, and a NOVA closure captures by value |
 | B5 | docs: `BACKEND_API.md` (five targets), `COMPATIBILITY.md`, the README badge, `CHANGELOG`, ADR 0024 pinning the Blood version | `tools/docs-check.py` passes |
