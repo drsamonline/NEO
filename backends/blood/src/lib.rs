@@ -752,7 +752,7 @@ impl BloodBackend {
                 self.writeln(&format!(
                     "let {}: {} = {}",
                     name,
-                    self.blood_type(&declared),
+                    self.binding_type(&declared),
                     value_str
                 ));
             }
@@ -1079,11 +1079,7 @@ impl BloodBackend {
                     parts.push(format!(
                         "let {}: {} = {}",
                         name,
-                        if declared.trim().starts_with("fn(") {
-                            self.blood_fn_value_type(&declared)
-                        } else {
-                            self.blood_type(&declared)
-                        },
+                        self.binding_type(&declared),
                         self.expr(value)
                     ));
                 }
@@ -1117,6 +1113,16 @@ impl BloodBackend {
     /// Blood writes a parameter's function type without `fn` (`f: T -> R`) and a
     /// stored closure's type with it (`let f: fn(T) -> R = { x => ... }`); a stored
     /// closure annotated `T -> R` is refused.
+    /// The type a binding is written with: a closure value is `fn(T) -> R`, every
+    /// other type goes through `blood_type`.
+    fn binding_type(&self, declared: &str) -> String {
+        if declared.trim().starts_with("fn(") {
+            self.blood_fn_value_type(declared)
+        } else {
+            self.blood_type(declared)
+        }
+    }
+
     fn blood_fn_value_type(&self, typ: &str) -> String {
         let inner = typ.trim().trim_start_matches("fn(");
         let Some((params, rest)) = inner.split_once(')') else {
