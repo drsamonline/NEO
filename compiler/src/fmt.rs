@@ -24,9 +24,10 @@
 //! - **breaks a line longer than 100 columns** at the commas of its outermost bracket
 //!   group, one element per line ([ADR 0026](../../docs/adr/0026-formatter-reflow.md)).
 //!
-//! What it does not do: break a binary expression across lines, align arguments under
-//! the open bracket, or move a comment. Those need the lossless tree over every
-//! expression — `rowan`, per ADR 0001.
+//! - **breaks a long binary expression** before its top-level `+`, `-`, `&&` and `||`.
+//!
+//! What it does not do: align arguments under the open bracket, or move a comment.
+//! Those need the lossless tree over every expression — `rowan`, per ADR 0001.
 //!
 //! Two things it deliberately leaves alone:
 //!
@@ -114,7 +115,12 @@ fn reflow(source: &str) -> String {
     for line in source.split('\n') {
         let long = line.chars().count() > MAX_COLUMNS;
         let safe = !line.contains('"') && !line.contains("//");
-        match if long && safe { reflow_line(line) } else { None } {
+        let broken = if long && safe {
+            reflow_line(line).or_else(|| reflow_binary(line))
+        } else {
+            None
+        };
+        match broken {
             Some(broken) => {
                 out.push_str(&broken);
                 out.push('\n');
@@ -126,6 +132,64 @@ fn reflow(source: &str) -> String {
         }
     }
     out.trim_end_matches('\n').to_string()
+}
+
+/// A long line with no bracketed list is broken before its top-level binary
+/// operators — `+`, `-`, `&&`, `||` — one operand per line, the operator opening
+/// the continuation line.
+///
+/// Only an operator with a space on both sides counts, so a unary minus and the `-`
+/// of a path are left alone, and only at bracket depth 0, so the inside of a call is
+/// the comma reflow's business.
+fn reflow_binary(line: &str) -> Option<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let indent: String = chars.iter().take_while(|c| **c == ' ').collect();
+
+    let mut depth = 0usize;
+    let mut points: Vec<usize> = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        match chars[index] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            c if depth == 0 && matches!(c, '+' | '-' | '&' | '|') => {
+                let spaced = index > 0
+                    && index + 1 < chars.len()
+                    && chars[index - 1] == ' '
+                    && chars[index + 1] == ' ';
+                if spaced {
+                    points.push(index);
+                    if chars[index] == chars[index + 1] {
+                        index += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    if points.is_empty() {
+        return None;
+    }
+
+    let mut out = String::new();
+    let mut start = 0usize;
+    for (number, point) in points.iter().enumerate() {
+        if number == 0 {
+            out.push_str(&chars[start..*point].iter().collect::<String>().trim_end());
+            out.push('\n');
+        } else {
+            out.push_str(&indent);
+            out.push_str(INDENT);
+            out.push_str(&chars[start..*point].iter().collect::<String>().trim());
+            out.push('\n');
+        }
+        start = *point;
+    }
+    out.push_str(&indent);
+    out.push_str(INDENT);
+    out.push_str(&chars[start..].iter().collect::<String>().trim());
+    Some(out)
 }
 
 /// One long line, broken at the commas of its outermost bracket group.
@@ -351,6 +415,20 @@ mod tests {
         // Whitespace only: the tokens are the same, in the same order.
         assert_eq!(tokens(&formatted), tokens(&source));
         // And it is idempotent.
+        assert_eq!(format(&formatted), formatted);
+    }
+
+    #[test]
+    fn a_long_binary_expression_is_broken_before_its_operators() {
+        let terms = (0..40).map(|n| n.to_string()).collect::<Vec<_>>().join(" + ");
+        let source = format!("fn main() {{\n    let total = {terms};\n}}\n");
+        let formatted = format(&source);
+        assert!(
+            formatted.lines().count() > 3,
+            "expected the sum to be broken: {formatted}"
+        );
+        assert!(formatted.contains("\n        + 1"), "{formatted}");
+        assert_eq!(tokens(&formatted), tokens(&source));
         assert_eq!(format(&formatted), formatted);
     }
 

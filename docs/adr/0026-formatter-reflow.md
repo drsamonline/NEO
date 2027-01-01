@@ -34,9 +34,10 @@ closing bracket back at the line's own indent.
 - It only adds and removes whitespace, so the invariant holds: the output lexes to the
   same tokens as the input.
 
-What is **not** decided here: breaking a binary expression across lines (`a + b + c`
-with no bracket group), aligning arguments under the open bracket, and moving a
-comment — those still need the lossless tree.
+**A binary expression is broken too**, when the line has no bracketed list: at its
+top-level `+`, `-`, `&&` and `||`, only where the operator has a space on both sides and
+depth 0. What is **not** decided here: aligning arguments under the open bracket and
+moving a comment — those still need the lossless tree.
 
 ## Consequences
 

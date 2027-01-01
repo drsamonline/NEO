@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **`nova fmt` breaks a long binary expression before its operators.** A line over 100
+  columns with no bracketed list is split at its top-level `+`, `-`, `&&` and `||` — only
+  where the operator has a space on both sides, and only at bracket depth 0. Whitespace
+  only, and idempotent.
 - **Blood backend: a closure that captures nothing and prints nothing can be stored.**
   The printing set is threaded through `validate_expr` and `validate_statements`, so a
   closure that prints is still refused (a callback holds no services) and one that
