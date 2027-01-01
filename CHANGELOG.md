@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- **`backends/blood/README.md` records the one closure shape Blood allows**: a closure
+  literal in a call argument whose parameter is `T -> R` — checked against two real Blood
+  packages (`php-parser-in-blood`, `blood-html5`), neither of which stores a closure. It
+  would cover `apply(|n| n * 2, 21)` and not `closures.nova`.
 
 ## [0.9.0] - 2026-12-31
 
