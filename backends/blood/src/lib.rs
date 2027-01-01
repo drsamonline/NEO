@@ -484,7 +484,6 @@ impl BloodBackend {
         self.lifted = program
             .functions
             .iter()
-            .filter(|f| f.env_type.is_some())
             .map(|f| {
                 let has_env = f
                     .env_type
