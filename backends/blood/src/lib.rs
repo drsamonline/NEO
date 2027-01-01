@@ -2264,12 +2264,13 @@ mod tests {
         // An array is supported as a local; as a parameter it is a borrow
         // convention Blood makes explicit, which is its own batch.
         // An array parameter is accepted now; a closure is still refused.
+        // A closure that captures is still refused wherever it appears.
         let closure = program(vec![function(
             "main",
             "void",
             vec![SirStatement::Expr(SirExpr::Closure {
                 name: "lifted".to_string(),
-                env: None,
+                env: Some(Box::new(SirExpr::Literal(SirLiteral::Int(1)))),
             })],
         )]);
         assert_eq!(validate(&closure), Err("a closure"));
