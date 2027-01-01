@@ -230,10 +230,10 @@ deferral cannot be expanded correctly later.
   formatting twice changes nothing. It **re-indents** every line of code to its
   bracket depth from the token stream — no parse, so it cannot disagree with the
   parser — and leaves string literals and comment-only lines alone.
-  It breaks a line over 100 columns at the commas of its outermost bracket group
-  ([ADR 0026](docs/adr/0026-formatter-reflow.md)). **What it does not do:** break a binary
-  expression across lines, align arguments, or move a comment — those still need the
-  lossless tree.
+  It breaks a line over 100 columns at the commas of its outermost bracket group, and a
+  binary expression before its top-level `+`, `-`, `&&` and `||`
+  ([ADR 0026](docs/adr/0026-formatter-reflow.md)). **What it does not do:** align arguments,
+  or move a comment — those still need the lossless tree.
 - ✅ A guard that the item tree and the parser agree about what an item is —
   `compiler/tests/item_tree.rs` compares the two on every shipped program, the way
   `grammar-check.py` guards the grammar against the parser. One asymmetry is
@@ -262,7 +262,8 @@ disagree with the parser about anything.
 
 What is left is not a stage: **reflowing** a binary expression and aligning arguments
 needs a lossless tree over every expression, which is where `rowan` would come in. A
-bracketed list already breaks at its commas ([ADR 0026](docs/adr/0026-formatter-reflow.md)). Nothing above it depends on that answer, because nothing
+bracketed list breaks at its commas and a binary expression before its operators
+([ADR 0026](docs/adr/0026-formatter-reflow.md)). Nothing above it depends on that answer, because nothing
 outside `compiler/src/syntax` and `compiler/src/fmt` depends on how a body is
 represented.
 
