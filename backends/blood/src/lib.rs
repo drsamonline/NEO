@@ -139,6 +139,9 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
             return Err("a global variable");
         }
     }
+    // A closure that prints cannot be a Blood `fn` value: a callback holds no
+    // services. The set is threaded into the validator for that one check.
+    let printing: HashSet<String> = printing_functions(program);
     let known: HashSet<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
     let structs: HashSet<&str> = program.structs.iter().map(|s| s.name.as_str()).collect();
     // Callee -> its parameter types, so an array argument can be recognised by
@@ -177,7 +180,7 @@ pub fn validate(program: &SirProgram) -> Result<(), &'static str> {
                 return Err("a parameter of this type");
             }
         }
-        validate_statements(&function.body, &known, &structs, &signatures)?;
+        validate_statements(&function.body, &known, &structs, &signatures, &printing)?;
     }
     Ok(())
 }
@@ -187,29 +190,30 @@ fn validate_statements(
     known: &HashSet<&str>,
     structs: &HashSet<&str>,
     signatures: &HashMap<&str, Vec<&str>>,
+    printing: &HashSet<String>,
 ) -> Result<(), &'static str> {
     for stmt in stmts {
         match stmt.peel() {
-            SirStatement::Let { value, .. } => validate_expr(value, known, structs, signatures)?,
-            SirStatement::Expr(expr) => validate_expr(expr, known, structs, signatures)?,
-            SirStatement::Return(Some(expr)) => validate_expr(expr, known, structs, signatures)?,
+            SirStatement::Let { value, .. } => validate_expr(value, known, structs, signatures, printing)?,
+            SirStatement::Expr(expr) => validate_expr(expr, known, structs, signatures, printing)?,
+            SirStatement::Return(Some(expr)) => validate_expr(expr, known, structs, signatures, printing)?,
             SirStatement::Return(None) => {}
             SirStatement::If {
                 condition,
                 then_block,
                 else_block,
             } => {
-                validate_expr(condition, known, structs, signatures)?;
-                validate_statements(then_block, known, structs, signatures)?;
+                validate_expr(condition, known, structs, signatures, printing)?;
+                validate_statements(then_block, known, structs, signatures, printing)?;
                 if let Some(else_block) = else_block {
-                    validate_statements(else_block, known, structs, signatures)?;
+                    validate_statements(else_block, known, structs, signatures, printing)?;
                 }
             }
             SirStatement::While { condition, body } => {
-                validate_expr(condition, known, structs, signatures)?;
-                validate_statements(body, known, structs, signatures)?;
+                validate_expr(condition, known, structs, signatures, printing)?;
+                validate_statements(body, known, structs, signatures, printing)?;
             }
-            SirStatement::Block(body) => validate_statements(body, known, structs, signatures)?,
+            SirStatement::Block(body) => validate_statements(body, known, structs, signatures, printing)?,
             SirStatement::For { iterable, body, .. } => {
                 // A `for` over a range is `for i in a..b`; anything else has no
                 // counterpart here.
@@ -221,28 +225,28 @@ fn validate_statements(
                 else {
                     return Err("a for loop over something that is not a range");
                 };
-                validate_expr(left, known, structs, signatures)?;
-                validate_expr(right, known, structs, signatures)?;
-                validate_statements(body, known, structs, signatures)?;
+                validate_expr(left, known, structs, signatures, printing)?;
+                validate_expr(right, known, structs, signatures, printing)?;
+                validate_statements(body, known, structs, signatures, printing)?;
             }
             SirStatement::Switch {
                 scrutinee,
                 cases,
                 default,
             } => {
-                validate_expr(scrutinee, known, structs, signatures)?;
+                validate_expr(scrutinee, known, structs, signatures, printing)?;
                 for (constant, body) in cases {
-                    validate_expr(constant, known, structs, signatures)?;
-                    validate_statements(body, known, structs, signatures)?;
+                    validate_expr(constant, known, structs, signatures, printing)?;
+                    validate_statements(body, known, structs, signatures, printing)?;
                 }
                 if let Some(default) = default {
-                    validate_statements(default, known, structs, signatures)?;
+                    validate_statements(default, known, structs, signatures, printing)?;
                 }
             }
             SirStatement::Break => return Err("break"),
             SirStatement::Continue => return Err("continue"),
             SirStatement::Spanned(inner, _) => {
-                validate_statements(std::slice::from_ref(inner.as_ref()), known, structs, signatures)?
+                validate_statements(std::slice::from_ref(inner.as_ref()), known, structs, signatures, printing)?
             }
         }
     }
@@ -254,6 +258,7 @@ fn validate_expr(
     known: &HashSet<&str>,
     structs: &HashSet<&str>,
     signatures: &HashMap<&str, Vec<&str>>,
+    printing: &HashSet<String>,
 ) -> Result<(), &'static str> {
     match expr {
         SirExpr::Literal(lit) => match lit {
@@ -267,16 +272,16 @@ fn validate_expr(
             if matches!(op, SirBinOp::Range) {
                 return Err("a range");
             }
-            validate_expr(left, known, structs, signatures)?;
-            validate_expr(right, known, structs, signatures)
+            validate_expr(left, known, structs, signatures, printing)?;
+            validate_expr(right, known, structs, signatures, printing)
         }
-        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs, signatures),
+        SirExpr::UnaryOp { operand, .. } => validate_expr(operand, known, structs, signatures, printing),
         SirExpr::Call { callee, args } => {
             if callee == "print" || callee == "println" {
                 if args.len() != 1 {
                     return Err("a multi-argument print");
                 }
-                validate_expr(&args[0], known, structs, signatures)?;
+                validate_expr(&args[0], known, structs, signatures, printing)?;
                 return Ok(());
             }
             let builtin = is_supported_builtin(callee);
@@ -298,7 +303,7 @@ fn validate_expr(
                     };
                     if let Some(SirExpr::Closure { env, .. }) = inner {
                         if let Some(env) = env {
-                            validate_expr(env, known, structs, signatures)?;
+                            validate_expr(env, known, structs, signatures, printing)?;
                         }
                         continue;
                     }
@@ -314,25 +319,25 @@ fn validate_expr(
                     || param_types.get(index).is_some_and(|typ| is_array_type(typ));
                 match borrowed {
                     Some(inner) if array_slot => {
-                        validate_expr(inner, known, structs, signatures)?
+                        validate_expr(inner, known, structs, signatures, printing)?
                     }
                     Some(_) => return Err("a reference"),
-                    None => validate_expr(arg, known, structs, signatures)?,
+                    None => validate_expr(arg, known, structs, signatures, printing)?,
                 }
             }
             Ok(())
         }
-        SirExpr::Assign { value, .. } => validate_expr(value, known, structs, signatures),
-        SirExpr::Typed { expr, .. } => validate_expr(expr, known, structs, signatures),
+        SirExpr::Assign { value, .. } => validate_expr(value, known, structs, signatures, printing),
+        SirExpr::Typed { expr, .. } => validate_expr(expr, known, structs, signatures, printing),
         SirExpr::If {
             condition,
             then_expr,
             else_expr,
         } => {
-            validate_expr(condition, known, structs, signatures)?;
-            validate_expr(then_expr, known, structs, signatures)?;
+            validate_expr(condition, known, structs, signatures, printing)?;
+            validate_expr(then_expr, known, structs, signatures, printing)?;
             match else_expr {
-                Some(else_expr) => validate_expr(else_expr, known, structs, signatures),
+                Some(else_expr) => validate_expr(else_expr, known, structs, signatures, printing),
                 None => Ok(()),
             }
         }
@@ -343,16 +348,16 @@ fn validate_expr(
             for stmt in stmts {
                 match stmt.peel() {
                     SirStatement::Let { value, .. } => {
-                        validate_expr(value, known, structs, signatures)?
+                        validate_expr(value, known, structs, signatures, printing)?
                     }
                     SirStatement::Expr(expr) => {
-                        validate_expr(expr, known, structs, signatures)?
+                        validate_expr(expr, known, structs, signatures, printing)?
                     }
                     _ => return Err("a block expression"),
                 }
             }
             match tail {
-                Some(tail) => validate_expr(tail, known, structs, signatures),
+                Some(tail) => validate_expr(tail, known, structs, signatures, printing),
                 None => Ok(()),
             }
         }
@@ -372,22 +377,22 @@ fn validate_expr(
                 ) {
                     return Err("an array whose elements are not int");
                 }
-                validate_expr(item, known, structs, signatures)?;
+                validate_expr(item, known, structs, signatures, printing)?;
             }
             Ok(())
         }
         SirExpr::Index { array, index } => {
-            validate_expr(array, known, structs, signatures)?;
-            validate_expr(index, known, structs, signatures)
+            validate_expr(array, known, structs, signatures, printing)?;
+            validate_expr(index, known, structs, signatures, printing)
         }
         SirExpr::IndexAssign {
             array,
             index,
             value,
         } => {
-            validate_expr(array, known, structs, signatures)?;
-            validate_expr(index, known, structs, signatures)?;
-            validate_expr(value, known, structs, signatures)
+            validate_expr(array, known, structs, signatures, printing)?;
+            validate_expr(index, known, structs, signatures, printing)?;
+            validate_expr(value, known, structs, signatures, printing)
         }
         SirExpr::StringSlice { .. } => Err("a string slice"),
         SirExpr::Tuple { name, items } => {
@@ -395,16 +400,24 @@ fn validate_expr(
                 return Err("a tuple");
             }
             for item in items {
-                validate_expr(item, known, structs, signatures)?;
+                validate_expr(item, known, structs, signatures, printing)?;
             }
             Ok(())
         }
-        SirExpr::Closure { .. } => Err("a closure"),
+        // A closure that captures nothing and prints nothing is a Blood `fn`
+        // value and can be stored; one that captures, or prints, still cannot.
+        SirExpr::Closure { name, env } => {
+            if env.is_none() && !printing.contains(name) {
+                Ok(())
+            } else {
+                Err("a closure")
+            }
+        }
         SirExpr::EnvAccess { .. } => Ok(()),
         SirExpr::CallValue { callee, args, .. } => {
-            validate_expr(callee, known, structs, signatures)?;
+            validate_expr(callee, known, structs, signatures, printing)?;
             for arg in args {
-                validate_expr(arg, known, structs, signatures)?;
+                validate_expr(arg, known, structs, signatures, printing)?;
             }
             Ok(())
         }
@@ -416,14 +429,14 @@ fn validate_expr(
                 return Err("a struct");
             }
             for (_, value) in fields {
-                validate_expr(value, known, structs, signatures)?;
+                validate_expr(value, known, structs, signatures, printing)?;
             }
             Ok(())
         }
-        SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs, signatures),
+        SirExpr::FieldAccess { object, .. } => validate_expr(object, known, structs, signatures, printing),
         SirExpr::FieldAssign { object, value, .. } => {
-            validate_expr(object, known, structs, signatures)?;
-            validate_expr(value, known, structs, signatures)
+            validate_expr(object, known, structs, signatures, printing)?;
+            validate_expr(value, known, structs, signatures, printing)
         }
     }
 }
@@ -2363,7 +2376,43 @@ mod tests {
                 ],
             ),
         ]);
-        assert_eq!(validate(&stored), Err("a closure"));
+        // A closure that captures nothing and prints nothing is a Blood `fn`
+        // value: it can be stored.
+        assert_eq!(validate(&stored), Ok(()));
+
+        // One that captures cannot: `__env` would have to outlive the binding.
+        let capturing = program(vec![
+            SirFunction {
+                name: "__closure_2".to_string(),
+                params: vec![SirParam {
+                    name: "n".to_string(),
+                    typ: "int".to_string(),
+                }],
+                return_type: Some("int".to_string()),
+                body: vec![SirStatement::Return(Some(SirExpr::Var("n".to_string())))],
+                span: Span::default(),
+                env_type: Some("__Env_0".to_string()),
+            },
+            function(
+                "main",
+                "int",
+                vec![
+                    SirStatement::Let {
+                        name: "g".to_string(),
+                        typ: Some("fn(int) -> int".to_string()),
+                        value: SirExpr::Typed {
+                            expr: Box::new(SirExpr::Closure {
+                                name: "__closure_2".to_string(),
+                                env: Some(Box::new(SirExpr::Literal(SirLiteral::Int(1)))),
+                            }),
+                            typ: "fn(int) -> int".to_string(),
+                        },
+                    },
+                    SirStatement::Return(Some(SirExpr::Literal(SirLiteral::Int(0)))),
+                ],
+            ),
+        ]);
+        assert_eq!(validate(&capturing), Err("a closure"));
     }
 
     #[test]
