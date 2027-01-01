@@ -180,14 +180,12 @@ fn reflow_binary(line: &str) -> Option<String> {
             out.push('\n');
         } else {
             out.push_str(&indent);
-            out.push_str(INDENT);
             out.push_str(&chars[start..*point].iter().collect::<String>().trim());
             out.push('\n');
         }
         start = *point;
     }
     out.push_str(&indent);
-    out.push_str(INDENT);
     out.push_str(&chars[start..].iter().collect::<String>().trim());
     Some(out)
 }
@@ -427,7 +425,7 @@ mod tests {
             formatted.lines().count() > 3,
             "expected the sum to be broken: {formatted}"
         );
-        assert!(formatted.contains("\n        + 1"), "{formatted}");
+        assert!(formatted.contains("\n    + 1"), "{formatted}");
         assert_eq!(tokens(&formatted), tokens(&source));
         assert_eq!(format(&formatted), formatted);
     }
