@@ -66,7 +66,7 @@ NOVA is a statically-typed, compiled systems programming language with a complet
   separately — `parity: FAILED (... disagree with the reference: c, js)` against
   `parity: INCOMPLETE (... held — install the toolchain to check: wasm)` — because a
   wrong answer and an unanswered question are not the same result.
-- **366 `#[test]` functions across the workspace** (`cargo test --workspace`; the WASM
+- **368 `#[test]` functions across the workspace** (`cargo test --workspace`; the WASM
   execution tests need `node` and `wat2wasm`). CI runs them on every push.
 
 **✅ Phase 2: a Rust runtime crate that was never wired in — deleted 2026-11-26**
@@ -234,7 +234,7 @@ with `wc -l` rather than by hand; a stale table is how this one drifted from
 | Live demo | [drsamonline.github.io/NEO](https://drsamonline.github.io/NEO/) |
 | Author | [Dr Sohil Momin](https://drsamonline.github.io/) |
 | Status | Pre-release: Phase 1 complete, Phase 3 partial, Phase 4 in progress |
-| Tests | 366 passing, 0 failing, 0 ignored (`cargo test --workspace`); 11 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
+| Tests | 368 passing, 0 failing, 0 ignored (`cargo test --workspace`); 11 parity programs in `tests/parity/` plus the 3 root examples, all compared across four backends by `test --parity` |
 | License | MIT (see [LICENSE](LICENSE)) |
 | Releases | [`v0.9.0`](https://github.com/drsamonline/NEO/releases/tag/v0.9.0) — three platform archives with SHA-256 checksums, published 2026-12-31, each carrying all four binaries. `nova-dbg` builds everywhere and refuses in words off Linux, where `ptrace` is not the same interface. The two earliest releases (`v0.6.0`, `v0.6.1`) are empty: both tagged on one commit with no artifacts. |
 
@@ -280,4 +280,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 **Last Updated**: 2026-11-18
 **Current stage**: Phase 3 partial, Phase 4 in progress (see [DEV_PLAN.md](DEV_PLAN.md); it is authoritative)
-**Test suite**: 366 passing, 0 failing (verified in CI)
+**Test suite**: 368 passing, 0 failing (verified in CI)

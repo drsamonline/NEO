@@ -21,10 +21,12 @@
 //! - runs of blank lines in a comment block collapsed to one;
 //! - exactly one newline at end of file.
 //!
-//! What it does not do: break a long line, align arguments, or reflow an expression.
-//! Those need to know what the expression *means*, which needs the lossless tree
-//! over every expression — `rowan`, per the ADR. Re-indenting needs only the bracket
-//! depth, which the token stream already carries.
+//! - **breaks a line longer than 100 columns** at the commas of its outermost bracket
+//!   group, one element per line ([ADR 0026](../../docs/adr/0026-formatter-reflow.md)).
+//!
+//! What it does not do: break a binary expression across lines, align arguments under
+//! the open bracket, or move a comment. Those need the lossless tree over every
+//! expression — `rowan`, per ADR 0001.
 //!
 //! Two things it deliberately leaves alone:
 //!
@@ -87,12 +89,103 @@ pub fn format(source: &str) -> String {
         out.push_str(&tail);
     }
 
+    let out = reflow(&out);
     let trimmed = out.trim_end_matches('\n');
     if trimmed.is_empty() {
         String::new()
     } else {
         format!("{trimmed}\n")
     }
+}
+
+/// Longest line the formatter leaves alone.
+const MAX_COLUMNS: usize = 100;
+
+/// Break a line longer than `MAX_COLUMNS` at the commas of its outermost bracketed
+/// list — `f(a, b, c)` or `[1, 2, 3]`: one element per line, indented one level, the
+/// closing bracket back at the line's own indent.
+///
+/// This is the layout prettier, biome and prettyplease share (a group that fits on
+/// one line stays there; one that does not is broken at its own separators). It only
+/// adds and removes whitespace, so the token stream is untouched, and a line holding
+/// a string literal or a comment is left exactly as it is.
+fn reflow(source: &str) -> String {
+    let mut out = String::new();
+    for line in source.split('\n') {
+        let long = line.chars().count() > MAX_COLUMNS;
+        let safe = !line.contains('"') && !line.contains("//");
+        match if long && safe { reflow_line(line) } else { None } {
+            Some(broken) => {
+                out.push_str(&broken);
+                out.push('\n');
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out.trim_end_matches('\n').to_string()
+}
+
+/// One long line, broken at the commas of its outermost bracket group.
+fn reflow_line(line: &str) -> Option<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let indent: String = chars.iter().take_while(|c| **c == ' ').collect();
+
+    let mut depth = 0usize;
+    let mut open = None;
+    let mut close = None;
+    for (index, c) in chars.iter().enumerate() {
+        match c {
+            '(' | '[' | '{' => {
+                depth += 1;
+                if depth == 1 {
+                    open = Some(index);
+                }
+            }
+            ')' | ']' | '}' => {
+                if depth == 1 {
+                    close = Some(index);
+                }
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    let (open, close) = (open?, close?);
+
+    let mut parts: Vec<String> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = open + 1;
+    for index in open + 1..close {
+        match chars[index] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(chars[start..=index].iter().collect::<String>().trim().to_string());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.push(chars[start..close].iter().collect::<String>().trim().to_string());
+
+    let mut out = String::new();
+    out.push_str(&chars[..=open].iter().collect::<String>());
+    out.push('\n');
+    for part in &parts {
+        out.push_str(&indent);
+        out.push_str(INDENT);
+        out.push_str(part);
+        out.push('\n');
+    }
+    out.push_str(&indent);
+    out.push_str(&chars[close..].iter().collect::<String>());
+    Some(out)
 }
 
 /// Indent width, one level. Matches `.editorconfig`.
@@ -242,6 +335,30 @@ fn join(gap: String, body: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::format;
+
+    #[test]
+    fn a_long_call_is_broken_at_its_commas() {
+        // The layout prettier and prettyplease share: a list that does not fit on one
+        // line gets one element per line, indented one level.
+        let arguments = (0..20).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+        let source = format!("fn main() {{\n    print({arguments});\n}}\n");
+        let formatted = format(&source);
+        assert!(
+            formatted.lines().count() > 3,
+            "expected the call to be broken: {formatted}"
+        );
+        assert!(formatted.contains("\n        0,\n"), "{formatted}");
+        // Whitespace only: the tokens are the same, in the same order.
+        assert_eq!(tokens(&formatted), tokens(&source));
+        // And it is idempotent.
+        assert_eq!(format(&formatted), formatted);
+    }
+
+    #[test]
+    fn a_short_line_is_left_alone() {
+        let source = "fn main() {\n    print(1);\n}\n";
+        assert_eq!(format(source), source);
+    }
 
     /// The invariant: the same tokens, in the same order, with the same text.
     fn tokens(source: &str) -> Vec<(String, String)> {

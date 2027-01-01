@@ -1,13 +1,13 @@
 {
   "version": "0.9.0",
   "tests": {
-    "functions": 366
+    "functions": 368
   },
   "loc": {
-    "compiler_src": 15457,
-    "workspace": 37878
+    "compiler_src": 15574,
+    "workspace": 37995
   },
-  "adrs": 25,
+  "adrs": 26,
   "gates": [
     "architecture",
     "backend-limits",

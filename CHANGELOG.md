@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **`nova fmt` breaks a long line at its own commas.** A line over 100 columns with a
+  bracketed list is laid out one element per line, indented one level, closing bracket
+  back at the line's indent — the layout prettier, biome and prettyplease share. It
+  still never parses, and a line with a string literal or a comment is left alone.
+  [ADR 0026](docs/adr/0026-formatter-reflow.md).
 - **Blood backend: a closure literal that goes straight into a call.** `fn(...) -> ...`
   parameter types are emitted as Blood function types (`i64 -> i64`), a closure literal in
   that argument as `{ n => lifted(env, n) }`, a call through the parameter as `f(x)` and a
