@@ -1079,7 +1079,11 @@ impl BloodBackend {
                     parts.push(format!(
                         "let {}: {} = {}",
                         name,
-                        self.blood_type(&declared),
+                        if declared.trim().starts_with("fn(") {
+                            self.blood_fn_value_type(&declared)
+                        } else {
+                            self.blood_type(&declared)
+                        },
                         self.expr(value)
                     ));
                 }
@@ -1106,6 +1110,30 @@ impl BloodBackend {
             return base.to_string();
         }
         blood_type_name(base)
+    }
+
+    /// `fn(int, string) -> bool` as the type of a *value*: `fn(i64, str) -> bool`.
+    ///
+    /// Blood writes a parameter's function type without `fn` (`f: T -> R`) and a
+    /// stored closure's type with it (`let f: fn(T) -> R = { x => ... }`); a stored
+    /// closure annotated `T -> R` is refused.
+    fn blood_fn_value_type(&self, typ: &str) -> String {
+        let inner = typ.trim().trim_start_matches("fn(");
+        let Some((params, rest)) = inner.split_once(')') else {
+            return "fn() -> ()".to_string();
+        };
+        let params: Vec<String> = if params.trim().is_empty() {
+            Vec::new()
+        } else {
+            params.split(',').map(|p| self.blood_type(p.trim())).collect()
+        };
+        let ret = rest.trim().trim_start_matches("->").trim();
+        let ret = if ret.is_empty() || is_void(ret) {
+            "()".to_string()
+        } else {
+            self.blood_type(ret)
+        };
+        format!("fn({}) -> {}", params.join(", "), ret)
     }
 
     /// `fn(int, string) -> bool` as a Blood function type: `(i64, str) -> bool`.
