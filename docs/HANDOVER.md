@@ -19,20 +19,23 @@ and nothing measured them in this file. What is stable lives in `docs/status.jso
 | version, source lines, ADR count, gate list, stdlib size | `docs/status.json` — gated |
 | test and coverage counts | CI, on the commit you are looking at; `coverage-floor.txt` holds the ratchet |
 
-## State as of 2026-11-30
+## State as of 2027-01-02
 
 | | |
 |---|---|
-| `master` | `7d817f6` |
+| `master` | `d02de79` |
 | Release | **v0.9.0**, published 2026-12-31, three archives with SHA-256 |
-| Tests | **345** |
-| Parity programs | **11**, every one compared across all four backends |
-| ADRs | **24**, all accepted or closed — none proposed |
-| Gates | **16** `tools/*-check.py` + `status.py`, all passing |
+| Tests | **369** |
+| Backends | five — C, JavaScript, Rust, WebAssembly and Blood (`--target blood`, pinned at Blood v0.0.30 by SHA-256) |
+| Blood parity | **14 programs checked, 2 held** (`closures.nova`, `float_closure.nova`) |
+| Parity programs | **11**, every one compared across all four reference backends |
+| ADRs | **26**, all accepted or closed — none proposed |
+| Gates | **17** `tools/*-check.py` + `status.py`, all passing |
 | Spec | 25 of 25 chapters, and closures now have one |
 | Stdlib | 249 of 249 functions, `every_stdlib_module_analyses` green |
 | Branches | 1 · Open PRs 0 · Open issues 0 |
 | WASM refusals | **6**, down from 9 |
+| Formatter | re-indents, and breaks a line over 100 columns at its commas and before its top-level operators (ADR 0026); a `nova fmt --check` CI step still flags three stdlib files |
 
 ### What changed since the 27th
 

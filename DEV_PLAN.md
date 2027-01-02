@@ -234,6 +234,9 @@ deferral cannot be expanded correctly later.
   binary expression before its top-level `+`, `-`, `&&` and `||`
   ([ADR 0026](docs/adr/0026-formatter-reflow.md)). **What it does not do:** align arguments,
   or move a comment — those still need the lossless tree.
+  A `nova fmt --check` CI step is not in place: it still flags three stdlib files —
+  `stdlib/core/core.nova`, `stdlib/io/io.nova`, `stdlib/text/text.nova` — after trailing
+  whitespace and the blank line after a comment block were cleaned from the other five.
 - ✅ A guard that the item tree and the parser agree about what an item is —
   `compiler/tests/item_tree.rs` compares the two on every shipped program, the way
   `grammar-check.py` guards the grammar against the parser. One asymmetry is
