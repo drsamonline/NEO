@@ -9,9 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ### Changed
 - **Three long lines in `stdlib/text` and `stdlib/math` are formatted by hand** — the
   new reflow would have broken them. A `nova fmt --check` CI step is *not* added: it
-  flags five shipped files that were already unformatted (`examples/array_ops.nova`,
+  flags eight shipped files that were already unformatted (`examples/array_ops.nova`,
   `examples/fibonacci.nova`, `examples/web/app.nova`, `stdlib/core/core.nova`,
-  `stdlib/io/io.nova`).
+  `stdlib/io/io.nova`, `stdlib/math/math.nova`, `stdlib/text/text.nova`,
+  `tests/parity/statics.nova`).
 - **`nova fmt` breaks a long binary expression before its operators.** A line over 100
   columns with no bracketed list is split at its top-level `+`, `-`, `&&` and `||` — only
   where the operator has a space on both sides, and only at bracket depth 0. Whitespace
