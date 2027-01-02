@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Added
+- **CI checks that every shipped NOVA file is formatted** (`nova fmt --check` over
+  `examples/`, `tests/` and `stdlib/`), and the three long lines the new reflow would
+  have broken are formatted by hand.
 - **`nova fmt` breaks a long binary expression before its operators.** A line over 100
   columns with no bracketed list is split at its top-level `+`, `-`, `&&` and `||` — only
   where the operator has a space on both sides, and only at bracket depth 0. Whitespace

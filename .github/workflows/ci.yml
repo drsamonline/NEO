@@ -120,6 +120,19 @@ jobs:
             echo "running $example"
             ./target/debug/nova-compiler run "$example" > /dev/null
           done < <(find examples -name '*.nova' | sort)
+      # `nova fmt` only ever changes whitespace, so a file that is not formatted is
+      # not wrong — but a formatter nothing enforces is a formatter nobody runs. The
+      # check is the same code path as `nova fmt --check`, over every shipped program.
+      - name: Every shipped NOVA file is formatted
+        run: |
+          failed=""
+          while IFS= read -r file; do
+            ./target/debug/nova-compiler fmt --check "$file" || failed="$failed $file"
+          done < <(find examples tests stdlib -name '*.nova' | sort)
+          if [ -n "$failed" ]; then
+            echo "not formatted:$failed"
+            exit 1
+          fi
       - name: Every standard-library module emits C, and the C compiles
         run: |
           # Compiling is the point. Emitting alone let `math` ship a module whose C

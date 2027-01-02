@@ -366,7 +366,10 @@ fn count_substring(s: String, substring: String) -> int {
     
     while pos != -1 {
         count = count + 1;
-        pos = find_string(substr(s, pos + strlen(substring), strlen(s) - pos - strlen(substring)), substring);
+        pos = find_string(
+            substr(s, pos + strlen(substring), strlen(s) - pos - strlen(substring)),
+            substring
+        );
         if pos != -1 {
             pos = pos + strlen(substring);
         }
@@ -852,7 +855,13 @@ fn url_encode(s: String) -> String {
     
     while i < strlen(s) {
         let c = s[i];
-        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+        if (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '-'
+        || c == '_'
+        || c == '.'
+        || c == '~' {
             result = strcat(result, tostring(c));
         } else if c == ' ' {
             result = strcat(result, "+");
