@@ -361,7 +361,7 @@ fn print_colored(text: String, fg: String, bg: String) {
 fn progress_bar(current: int, total: int, width: int) {
     let percentage = (current * 100) / total;
     let filled = (current * width) / total;
-    
+
     write("[");
     let mut i = 0;
     while i < width {
@@ -412,12 +412,12 @@ fn log_message(level: LogLevel, message: String) {
         LogLevel.ERROR => "[ERROR]",
         LogLevel.FATAL => "[FATAL]",
     };
-    
+
     write(COLOR_CYAN);
     print(timestamp);
     write(COLOR_RESET);
     write(" ");
-    
+
     match level {
         LogLevel.DEBUG => write(COLOR_DIM),
         LogLevel.INFO => write(COLOR_GREEN),
@@ -425,7 +425,7 @@ fn log_message(level: LogLevel, message: String) {
         LogLevel.ERROR => write(COLOR_RED),
         LogLevel.FATAL => write(COLOR_BOLD + COLOR_RED),
     };
-    
+
     write(level_str);
     write(COLOR_RESET);
     write(": ");

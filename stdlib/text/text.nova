@@ -27,7 +27,7 @@ fn split(s: String, delimiter: String) -> [String] {
     let mut start = 0;
     let mut i = 0;
     let delim_len = strlen(delimiter);
-    
+
     while i <= strlen(s) {
         if i == strlen(s) || substr(s, i, delim_len) == delimiter {
             if i > start {
@@ -39,7 +39,7 @@ fn split(s: String, delimiter: String) -> [String] {
             i = i + 1;
         }
     }
-    
+
     result
 }
 
@@ -48,7 +48,7 @@ fn split_whitespace(s: String) -> [String] {
     let mut result: [String] = [];
     let mut start = -1;
     let mut i = 0;
-    
+
     while i < strlen(s) {
         let c = s[i];
         if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
@@ -61,11 +61,11 @@ fn split_whitespace(s: String) -> [String] {
         }
         i = i + 1;
     }
-    
+
     if start != -1 {
         array_push(result, substr(s, start, strlen(s) - start));
     }
-    
+
     result
 }
 
@@ -180,14 +180,14 @@ fn contains(s: String, substring: String) -> bool {
 fn find_string(s: String, substring: String) -> int {
     let s_len = strlen(s);
     let sub_len = strlen(substring);
-    
+
     if sub_len == 0 {
         return 0;
     }
     if sub_len > s_len {
         return -1;
     }
-    
+
     let mut i = 0;
     while i <= s_len - sub_len {
         if substr(s, i, sub_len) == substring {
@@ -195,7 +195,7 @@ fn find_string(s: String, substring: String) -> int {
         }
         i = i + 1;
     }
-    
+
     -1
 }
 
@@ -203,14 +203,14 @@ fn find_string(s: String, substring: String) -> int {
 fn rfind_string(s: String, substring: String) -> int {
     let s_len = strlen(s);
     let sub_len = strlen(substring);
-    
+
     if sub_len == 0 {
         return s_len;
     }
     if sub_len > s_len {
         return -1;
     }
-    
+
     let mut i = s_len - sub_len;
     while i >= 0 {
         if substr(s, i, sub_len) == substring {
@@ -218,7 +218,7 @@ fn rfind_string(s: String, substring: String) -> int {
         }
         i = i - 1;
     }
-    
+
     -1
 }
 
@@ -239,11 +239,11 @@ fn replace_all(s: String, old: String, new: String) -> String {
     let mut result: String = "";
     let mut last_pos = 0;
     let old_len = strlen(old);
-    
+
     if old_len == 0 {
         return s;
     }
-    
+
     let mut pos = find_string(s, old);
     while pos != -1 {
         result = strcat(result, substr(s, last_pos, pos - last_pos));
@@ -254,7 +254,7 @@ fn replace_all(s: String, old: String, new: String) -> String {
             pos = pos + last_pos;
         }
     }
-    
+
     result = strcat(result, substr(s, last_pos, strlen(s) - last_pos));
     result
 }
@@ -325,11 +325,11 @@ fn format_number(n: int) -> String {
     let s = tostring(n);
     let is_negative = starts_with(s, "-");
     let digits = if is_negative { substr(s, 1, strlen(s) - 1) } else { s };
-    
+
     let mut result: String = "";
     let mut count = 0;
     let mut i = strlen(digits);
-    
+
     while i > 0 {
         if count > 0 && count % 3 == 0 {
             result = strcat(",", result);
@@ -338,7 +338,7 @@ fn format_number(n: int) -> String {
         i = i - 1;
         count = count + 1;
     }
-    
+
     if is_negative {
         strcat("-", result)
     } else {
@@ -363,7 +363,7 @@ fn count_char(s: String, c: char) -> int {
 fn count_substring(s: String, substring: String) -> int {
     let mut count = 0;
     let mut pos = find_string(s, substring);
-    
+
     while pos != -1 {
         count = count + 1;
         pos = find_string(
@@ -374,7 +374,7 @@ fn count_substring(s: String, substring: String) -> int {
             pos = pos + strlen(substring);
         }
     }
-    
+
     count
 }
 
@@ -486,7 +486,7 @@ fn wrap_text(text: String, width: int) -> String {
         let mut lines: [String] = [];
         let mut current_line = words[0];
         let mut i = 1;
-        
+
         while i < array_len(words) {
             let test_line = strcat(current_line, " " + words[i]);
             if strlen(test_line) <= width {
@@ -497,7 +497,7 @@ fn wrap_text(text: String, width: int) -> String {
             }
             i = i + 1;
         }
-        
+
         array_push(lines, current_line);
         join(lines, "\n")
     }
@@ -508,20 +508,20 @@ fn indent(text: String, spaces: int) -> String {
     let lines = split(text, "\n");
     let indent_str = repeat(" ", spaces);
     let mut result: [String] = [];
-    
+
     let mut i = 0;
     while i < array_len(lines) {
         array_push(result, strcat(indent_str, lines[i]));
         i = i + 1;
     }
-    
+
     join(result, "\n")
 }
 
 /// Dedent common leading whitespace
 fn dedent(text: String) -> String {
     let lines = split(text, "\n");
-    
+
     // Find minimum indentation
     let mut min_indent = 999999;
     let mut i = 0;
@@ -534,11 +534,11 @@ fn dedent(text: String) -> String {
         }
         i = i + 1;
     }
-    
+
     if min_indent == 999999 {
         return text;
     }
-    
+
     // Remove common indentation
     let mut result: [String] = [];
     i = 0;
@@ -551,7 +551,7 @@ fn dedent(text: String) -> String {
         }
         i = i + 1;
     }
-    
+
     join(result, "\n")
 }
 
@@ -559,7 +559,7 @@ fn dedent(text: String) -> String {
 fn escape_string(s: String) -> String {
     let mut result: String = "";
     let mut i = 0;
-    
+
     while i < strlen(s) {
         let c = s[i];
         match c {
@@ -604,7 +604,7 @@ fn unescape_string(s: String) -> String {
             i = i + 1;
         }
     }
-    
+
     result
 }
 
@@ -668,13 +668,13 @@ fn random_string(length: int) -> String {
     const CHARS: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let mut result: String = "";
     let mut i = 0;
-    
+
     while i < length {
         let idx = rand() % strlen(CHARS);
         result = strcat(result, tostring(CHARS[idx]));
         i = i + 1;
     }
-    
+
     result
 }
 
@@ -682,7 +682,7 @@ fn random_string(length: int) -> String {
 fn uuid() -> String {
     let hex = "0123456789abcdef";
     let mut result: String = "";
-    
+
     let mut i = 0;
     while i < 36 {
         if i == 8 || i == 13 || i == 18 || i == 23 {
@@ -693,7 +693,7 @@ fn uuid() -> String {
         }
         i = i + 1;
     }
-    
+
     result
 }
 
@@ -701,14 +701,14 @@ fn uuid() -> String {
 fn levenshtein(s1: String, s2: String) -> int {
     let len1 = strlen(s1);
     let len2 = strlen(s2);
-    
+
     if len1 == 0 {
         return len2;
     }
     if len2 == 0 {
         return len1;
     }
-    
+
     // Create matrix
     let mut matrix: [[int]] = [];
     let mut i = 0;
@@ -722,21 +722,21 @@ fn levenshtein(s1: String, s2: String) -> int {
         array_push(matrix, row);
         i = i + 1;
     }
-    
+
     // Initialize first column
     i = 0;
     while i <= len1 {
         matrix[i][0] = i;
         i = i + 1;
     }
-    
+
     // Initialize first row
     let mut j = 0;
     while j <= len2 {
         matrix[0][j] = j;
         j = j + 1;
     }
-    
+
     // Fill matrix
     i = 1;
     while i <= len1 {
@@ -751,7 +751,7 @@ fn levenshtein(s1: String, s2: String) -> int {
         }
         i = i + 1;
     }
-    
+
     matrix[len1][len2]
 }
 
@@ -814,12 +814,12 @@ fn soundex(s: String) -> String {
 fn hash_string(s: String) -> int {
     let mut hash = 5381;
     let mut i = 0;
-    
+
     while i < strlen(s) {
         hash = ((hash << 5) + hash) + s[i] as int;
         i = i + 1;
     }
-    
+
     hash
 }
 
@@ -852,7 +852,7 @@ fn base64_decode(data: String) -> String {
 fn url_encode(s: String) -> String {
     let mut result: String = "";
     let mut i = 0;
-    
+
     while i < strlen(s) {
         let c = s[i];
         if (c >= 'a' && c <= 'z')
@@ -871,7 +871,7 @@ fn url_encode(s: String) -> String {
         }
         i = i + 1;
     }
-    
+
     result
 }
 
@@ -879,7 +879,7 @@ fn url_encode(s: String) -> String {
 fn url_decode(s: String) -> String {
     let mut result: String = "";
     let mut i = 0;
-    
+
     while i < strlen(s) {
         if s[i] == '%' && i + 2 < strlen(s) {
             let hex = substr(s, i + 1, 2);
@@ -893,7 +893,7 @@ fn url_decode(s: String) -> String {
             i = i + 1;
         }
     }
-    
+
     result
 }
 

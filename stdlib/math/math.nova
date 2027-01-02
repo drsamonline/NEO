@@ -281,7 +281,7 @@ fn binomial(n: int, k: int) -> int {
         if kk > n - k {
             kk = n - k;
         }
-        
+
         let mut result = 1;
         let mut i = 0;
         while i < kk {
@@ -316,7 +316,7 @@ fn combinations(n: int, k: int) -> int {
 fn gcdf(a: float, b: float) -> float {
     let mut x = fabs(a);
     let mut y = fabs(b);
-    
+
     while y != 0.0 {
         let temp = y;
         y = x % y;
@@ -442,7 +442,7 @@ fn random_range(min: float, max: float) -> float {
 fn random_normal(mean: float, stddev: float) -> float {
     let u1 = randomf();
     let u2 = randomf();
-    
+
     let z0 = sqrt(-2.0 * log(u1)) * cos(2.0 * PI * u2);
     mean + z0 * stddev
 }
@@ -493,7 +493,7 @@ fn median(arr: [float]) -> float {
     if len == 0 {
         return 0.0;
     }
-    
+
     let mid = len / 2;
     if len % 2 == 0 {
         (arr[mid - 1] + arr[mid]) / 2.0
@@ -507,7 +507,7 @@ fn minf(arr: [float]) -> float {
     if array_len(arr) == 0 {
         panic("Cannot find minimum of empty array")
     }
-    
+
     let mut min_val = arr[0];
     let mut i = 1;
     while i < array_len(arr) {
@@ -524,7 +524,7 @@ fn maxf(arr: [float]) -> float {
     if array_len(arr) == 0 {
         panic("Cannot find maximum of empty array")
     }
-    
+
     let mut max_val = arr[0];
     let mut i = 1;
     while i < array_len(arr) {
