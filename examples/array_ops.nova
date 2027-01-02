@@ -1,6 +1,5 @@
 // NOVA Example: Array Operations
 // Demonstrates arrays, loops, and standard library usage
-
 fn sum_array(arr: Array, size: int) -> int {
     let sum: int = 0;
     let i: int = 0;

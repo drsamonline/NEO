@@ -1,7 +1,6 @@
 # NOVA Standard Library - Text Module
 
 // String manipulation and text processing utilities
-
 use core.*;
 use io.*;
 

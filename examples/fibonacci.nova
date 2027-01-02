@@ -1,6 +1,5 @@
 // NOVA Example: Fibonacci Sequence
 // Demonstrates recursion, conditionals, and loops
-
 fn fibonacci(n: int) -> int {
     if n <= 1 {
         return n;

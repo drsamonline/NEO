@@ -2,7 +2,6 @@
 
 // Mathematical functions and constants
 // Extends core math with advanced operations
-
 use core.*;
 
 // `PI`, `E` and `PHI` are not declared here. `use core.*;` already brings them in,

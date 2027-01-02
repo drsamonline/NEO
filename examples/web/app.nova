@@ -3,7 +3,6 @@
 // NOVA ships no HTTP server: this builds and prints the page, and serving it is
 // the runtime's job. The parser has no string interpolation, so the markup is
 // written out in full.
-
 fn title_of(site: string) -> string {
     return site;
 }
