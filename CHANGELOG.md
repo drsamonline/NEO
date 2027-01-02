@@ -7,12 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 ## [Unreleased]
 
 ### Changed
-- **Three long lines in `stdlib/text` and `stdlib/math` are formatted by hand** — the
-  new reflow would have broken them. A `nova fmt --check` CI step is *not* added: it
-  flags eight shipped files that were already unformatted (`examples/array_ops.nova`,
-  `examples/fibonacci.nova`, `examples/web/app.nova`, `stdlib/core/core.nova`,
-  `stdlib/io/io.nova`, `stdlib/math/math.nova`, `stdlib/text/text.nova`,
-  `tests/parity/statics.nova`).
+- **The shipped sources are brought closer to `nova fmt`'s own output.** Three long lines
+  in `stdlib/text` and `stdlib/math` are broken where the new reflow would break them,
+  trailing whitespace is stripped from five files, and the blank line between a comment
+  block and the item it documents is removed in seven places (`clean_gap` drops it). A
+  `nova fmt --check` CI step is still *not* added: three files remain flagged —
+  `stdlib/core/core.nova`, `stdlib/io/io.nova`, `stdlib/text/text.nova` — and the drift
+  there is not trailing space or a gap.
 - **`nova fmt` breaks a long binary expression before its operators.** A line over 100
   columns with no bracketed list is split at its top-level `+`, `-`, `&&` and `||` — only
   where the operator has a space on both sides, and only at bracket depth 0. Whitespace
